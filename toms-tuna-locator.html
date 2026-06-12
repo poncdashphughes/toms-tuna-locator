@@ -1,0 +1,2651 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tom's Tuna Locator</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
+            background: #0a1628;
+            color: #e2e8f0;
+        }
+
+        .app-container {
+            display: flex;
+            height: 100vh;
+        }
+
+        /* Sidebar */
+        .sidebar {
+            width: 340px;
+            background: linear-gradient(180deg, #0f1f3d 0%, #0a1628 100%);
+            border-right: 1px solid rgba(59, 130, 246, 0.2);
+            display: flex;
+            flex-direction: column;
+            overflow-y: auto;
+            transition: transform 0.3s ease, width 0.3s ease;
+            z-index: 1000;
+        }
+
+        .sidebar.collapsed {
+            transform: translateX(-100%);
+            width: 0;
+            overflow: hidden;
+        }
+
+        /* Sidebar toggle button */
+        .sidebar-toggle {
+            position: absolute;
+            top: 16px;
+            left: 16px;
+            z-index: 1001;
+            width: 44px;
+            height: 44px;
+            background: rgba(15, 31, 61, 0.95);
+            border: 1px solid rgba(59, 130, 246, 0.3);
+            border-radius: 10px;
+            color: #e2e8f0;
+            font-size: 1.4rem;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.2s ease;
+            backdrop-filter: blur(10px);
+        }
+
+        .sidebar-toggle:hover {
+            background: rgba(59, 130, 246, 0.2);
+            border-color: rgba(59, 130, 246, 0.5);
+        }
+
+        .sidebar-toggle .icon-open,
+        .sidebar-toggle .icon-close {
+            transition: opacity 0.2s ease;
+        }
+
+        .sidebar-toggle .icon-close {
+            display: none;
+        }
+
+        .sidebar-toggle.is-collapsed .icon-open {
+            display: none;
+        }
+
+        .sidebar-toggle.is-collapsed .icon-close {
+            display: inline;
+        }
+
+        /* Adjust map container when sidebar is visible/hidden */
+        .map-container {
+            flex: 1;
+            position: relative;
+            transition: margin-left 0.3s ease;
+        }
+
+        /* Mobile styles */
+        @media (max-width: 768px) {
+            .sidebar {
+                position: absolute;
+                top: 0;
+                left: 0;
+                height: 100%;
+                width: 300px;
+                max-width: 85vw;
+            }
+
+            .sidebar.collapsed {
+                transform: translateX(-100%);
+            }
+
+            .sidebar-toggle {
+                left: 12px;
+                top: 12px;
+                width: 40px;
+                height: 40px;
+            }
+
+            /* When sidebar is open on mobile, show overlay */
+            .sidebar-overlay {
+                display: none;
+                position: fixed;
+                top: 0;
+                left: 0;
+                right: 0;
+                bottom: 0;
+                background: rgba(0, 0, 0, 0.5);
+                z-index: 999;
+            }
+
+            .sidebar-overlay.visible {
+                display: block;
+            }
+
+            .coords-display {
+                bottom: 12px;
+                left: 12px;
+                font-size: 0.7rem;
+                padding: 8px 12px;
+            }
+
+            .info-panel {
+                top: auto;
+                bottom: 60px;
+                right: 12px;
+                left: 12px;
+                width: auto;
+                max-height: 50vh;
+                overflow-y: auto;
+            }
+
+            .logo h1 {
+                font-size: 1.3rem;
+            }
+
+            .section {
+                padding: 16px 20px;
+            }
+
+            .species-grid {
+                grid-template-columns: 1fr 1fr;
+                gap: 8px;
+            }
+
+            .species-btn {
+                padding: 10px 8px;
+            }
+
+            .species-btn span {
+                font-size: 1.2rem;
+            }
+
+            .species-btn strong {
+                font-size: 0.75rem;
+            }
+        }
+
+        /* Small mobile */
+        @media (max-width: 480px) {
+            .sidebar {
+                width: 100%;
+                max-width: 100%;
+            }
+
+            .recommendation-card {
+                padding: 12px;
+            }
+
+            .rec-details {
+                flex-wrap: wrap;
+                gap: 8px;
+            }
+        }
+
+        .logo {
+            padding: 24px;
+            border-bottom: 1px solid rgba(59, 130, 246, 0.2);
+            text-align: center;
+        }
+
+        .logo h1 {
+            font-size: 1.6rem;
+            font-weight: 700;
+            background: linear-gradient(135deg, #f59e0b, #ef4444);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+        }
+
+        .logo h1 span {
+            font-size: 2rem;
+        }
+
+        .logo p {
+            font-size: 0.75rem;
+            color: #64748b;
+            margin-top: 4px;
+        }
+
+        .section {
+            padding: 20px 24px;
+            border-bottom: 1px solid rgba(59, 130, 246, 0.1);
+        }
+
+        .section-title {
+            font-size: 0.7rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
+            color: #64748b;
+            margin-bottom: 16px;
+        }
+
+        /* Layer toggles */
+        .layer-toggle {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 12px 16px;
+            background: rgba(30, 41, 59, 0.5);
+            border-radius: 10px;
+            margin-bottom: 10px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            border: 1px solid transparent;
+        }
+
+        .layer-toggle:hover {
+            background: rgba(30, 41, 59, 0.8);
+        }
+
+        .layer-toggle.active {
+            background: rgba(59, 130, 246, 0.15);
+            border-color: rgba(59, 130, 246, 0.3);
+        }
+
+        .layer-toggle.loading {
+            opacity: 0.7;
+        }
+
+        .layer-info {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .layer-icon {
+            width: 36px;
+            height: 36px;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.1rem;
+        }
+
+        .layer-icon.sst { background: linear-gradient(135deg, #3b82f6, #ef4444); }
+        .layer-icon.chlorophyll { background: linear-gradient(135deg, #10b981, #84cc16); }
+        .layer-icon.bathymetry { background: linear-gradient(135deg, #1e3a5f, #0ea5e9); }
+        .layer-icon.hotspots { background: linear-gradient(135deg, #f59e0b, #ef4444); }
+
+        .layer-name {
+            font-size: 0.9rem;
+            font-weight: 500;
+        }
+
+        .layer-desc {
+            font-size: 0.7rem;
+            color: #64748b;
+        }
+
+        .toggle-switch {
+            width: 44px;
+            height: 24px;
+            background: #1e293b;
+            border-radius: 12px;
+            position: relative;
+            transition: background 0.2s ease;
+            flex-shrink: 0;
+        }
+
+        .layer-toggle.active .toggle-switch {
+            background: #3b82f6;
+        }
+
+        .toggle-switch::after {
+            content: '';
+            position: absolute;
+            width: 18px;
+            height: 18px;
+            background: white;
+            border-radius: 50%;
+            top: 3px;
+            left: 3px;
+            transition: transform 0.2s ease;
+        }
+
+        .layer-toggle.active .toggle-switch::after {
+            transform: translateX(20px);
+        }
+
+        /* Opacity slider */
+        .opacity-control {
+            margin-top: 8px;
+            padding: 0 4px;
+        }
+
+        .opacity-control label {
+            font-size: 0.7rem;
+            color: #64748b;
+        }
+
+        .opacity-slider {
+            width: 100%;
+            height: 4px;
+            border-radius: 2px;
+            background: #1e293b;
+            outline: none;
+            -webkit-appearance: none;
+            margin-top: 6px;
+        }
+
+        .opacity-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            background: #3b82f6;
+            cursor: pointer;
+        }
+
+        /* Species selector */
+        .species-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+        }
+
+        .species-btn {
+            padding: 14px 12px;
+            background: rgba(30, 41, 59, 0.5);
+            border: 1px solid transparent;
+            border-radius: 10px;
+            cursor: pointer;
+            text-align: center;
+            transition: all 0.2s ease;
+        }
+
+        .species-btn:hover {
+            background: rgba(30, 41, 59, 0.8);
+        }
+
+        .species-btn.active {
+            background: rgba(245, 158, 11, 0.15);
+            border-color: rgba(245, 158, 11, 0.4);
+        }
+
+        .species-btn span {
+            display: block;
+            font-size: 1.5rem;
+            margin-bottom: 6px;
+        }
+
+        .species-btn strong {
+            font-size: 0.8rem;
+            color: #e2e8f0;
+        }
+
+        .species-btn small {
+            display: block;
+            font-size: 0.65rem;
+            color: #64748b;
+            margin-top: 2px;
+        }
+
+        /* Legend */
+        .gradient-bar {
+            height: 12px;
+            border-radius: 6px;
+            margin: 12px 0 6px;
+        }
+
+        .gradient-labels {
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.7rem;
+            color: #64748b;
+        }
+
+        /* Data freshness indicator */
+        .data-status {
+            padding: 12px 16px;
+            background: rgba(30, 41, 59, 0.5);
+            border-radius: 8px;
+            font-size: 0.75rem;
+        }
+
+        .status-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 6px;
+        }
+
+        .status-row:last-child {
+            margin-bottom: 0;
+        }
+
+        .status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+        }
+
+        .status-dot.live {
+            background: #10b981;
+            animation: blink 2s ease-in-out infinite;
+        }
+
+        .status-dot.cached {
+            background: #f59e0b;
+        }
+
+        .status-dot.error {
+            background: #ef4444;
+        }
+
+        @keyframes blink {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        /* Date picker */
+        .date-picker {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-top: 12px;
+        }
+
+        .date-picker input {
+            flex: 1;
+            padding: 10px 12px;
+            background: rgba(30, 41, 59, 0.8);
+            border: 1px solid rgba(59, 130, 246, 0.2);
+            border-radius: 8px;
+            color: #e2e8f0;
+            font-size: 0.85rem;
+        }
+
+        .date-picker input:focus {
+            outline: none;
+            border-color: rgba(59, 130, 246, 0.5);
+        }
+
+        .date-picker button {
+            padding: 10px 16px;
+            background: #3b82f6;
+            border: none;
+            border-radius: 8px;
+            color: white;
+            font-size: 0.85rem;
+            cursor: pointer;
+            transition: background 0.2s ease;
+        }
+
+        .date-picker button:hover {
+            background: #2563eb;
+        }
+
+        /* Map container */
+        .map-container {
+            flex: 1;
+            position: relative;
+        }
+
+        #map {
+            width: 100%;
+            height: 100%;
+            background: #0a1628;
+        }
+
+        /* Info panel overlay */
+        .info-panel {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background: rgba(15, 31, 61, 0.95);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(59, 130, 246, 0.2);
+            border-radius: 12px;
+            padding: 20px;
+            width: 300px;
+            z-index: 1000;
+            display: none;
+        }
+
+        .info-panel.visible {
+            display: block;
+        }
+
+        .info-panel h3 {
+            font-size: 1rem;
+            margin-bottom: 12px;
+            color: #f59e0b;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .info-row {
+            display: flex;
+            justify-content: space-between;
+            padding: 8px 0;
+            border-bottom: 1px solid rgba(59, 130, 246, 0.1);
+            font-size: 0.85rem;
+        }
+
+        .info-row:last-child {
+            border-bottom: none;
+        }
+
+        .info-label {
+            color: #64748b;
+        }
+
+        .info-value {
+            font-weight: 600;
+        }
+
+        .info-value.excellent { color: #10b981; }
+        .info-value.good { color: #84cc16; }
+        .info-value.moderate { color: #f59e0b; }
+        .info-value.poor { color: #ef4444; }
+
+        .close-panel {
+            position: absolute;
+            top: 12px;
+            right: 12px;
+            background: none;
+            border: none;
+            color: #64748b;
+            cursor: pointer;
+            font-size: 1.2rem;
+        }
+
+        .close-panel:hover {
+            color: #ef4444;
+        }
+
+        /* Help button and confidence explainer */
+        .info-help-btn {
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: rgba(59, 130, 246, 0.3);
+            border: 1px solid rgba(59, 130, 246, 0.5);
+            color: #94a3b8;
+            font-size: 10px;
+            font-weight: bold;
+            cursor: pointer;
+            margin-left: 6px;
+            padding: 0;
+            line-height: 1;
+            transition: all 0.2s ease;
+        }
+
+        .info-help-btn:hover {
+            background: rgba(59, 130, 246, 0.5);
+            color: #e2e8f0;
+        }
+
+        .confidence-explainer {
+            display: none;
+            position: absolute;
+            top: 100%;
+            left: 0;
+            right: 0;
+            margin-top: 12px;
+            background: rgba(10, 22, 40, 0.98);
+            border: 1px solid rgba(59, 130, 246, 0.3);
+            border-radius: 12px;
+            padding: 16px;
+            z-index: 10;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+        }
+
+        .confidence-explainer.visible {
+            display: block;
+        }
+
+        .explainer-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 12px;
+            padding-bottom: 10px;
+            border-bottom: 1px solid rgba(59, 130, 246, 0.2);
+        }
+
+        .explainer-header strong {
+            font-size: 0.9rem;
+            color: #f59e0b;
+        }
+
+        .explainer-close {
+            background: none;
+            border: none;
+            color: #64748b;
+            font-size: 1.2rem;
+            cursor: pointer;
+            padding: 0;
+            line-height: 1;
+        }
+
+        .explainer-close:hover {
+            color: #ef4444;
+        }
+
+        .explainer-content p {
+            font-size: 0.8rem;
+            color: #94a3b8;
+            line-height: 1.5;
+            margin-bottom: 12px;
+        }
+
+        .explainer-factors {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .factor {
+            background: rgba(30, 41, 59, 0.5);
+            border-radius: 8px;
+            padding: 10px 12px;
+        }
+
+        .factor-header {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 6px;
+        }
+
+        .factor-icon {
+            font-size: 1rem;
+        }
+
+        .factor-name {
+            flex: 1;
+            font-size: 0.8rem;
+            font-weight: 600;
+            color: #e2e8f0;
+        }
+
+        .factor-weight {
+            font-size: 0.75rem;
+            font-weight: 700;
+            color: #3b82f6;
+            background: rgba(59, 130, 246, 0.15);
+            padding: 2px 8px;
+            border-radius: 10px;
+        }
+
+        .factor p {
+            font-size: 0.7rem;
+            color: #94a3b8;
+            line-height: 1.4;
+            margin: 0;
+        }
+
+        .explainer-note {
+            margin-top: 12px;
+            padding: 10px;
+            background: rgba(245, 158, 11, 0.1);
+            border-radius: 8px;
+            font-size: 0.75rem !important;
+            color: #f59e0b !important;
+        }
+
+        /* Third-party reports section */
+        .third-party-group {
+            margin-bottom: 16px;
+        }
+
+        .third-party-header {
+            font-size: 0.75rem;
+            font-weight: 600;
+            color: #94a3b8;
+            margin-bottom: 8px;
+            padding-bottom: 4px;
+            border-bottom: 1px solid rgba(59, 130, 246, 0.1);
+        }
+
+        .third-party-link {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 10px 12px;
+            background: rgba(30, 41, 59, 0.4);
+            border-radius: 8px;
+            margin-bottom: 6px;
+            text-decoration: none;
+            color: #e2e8f0;
+            transition: all 0.2s ease;
+            border: 1px solid transparent;
+        }
+
+        .third-party-link:hover {
+            background: rgba(30, 41, 59, 0.8);
+            border-color: rgba(59, 130, 246, 0.3);
+        }
+
+        .link-icon {
+            font-size: 1.1rem;
+            width: 24px;
+            text-align: center;
+        }
+
+        .link-info {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .link-info strong {
+            display: block;
+            font-size: 0.8rem;
+            font-weight: 600;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .link-info small {
+            display: block;
+            font-size: 0.65rem;
+            color: #64748b;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .link-badge {
+            font-size: 0.6rem;
+            font-weight: 600;
+            padding: 2px 6px;
+            border-radius: 4px;
+            text-transform: uppercase;
+            flex-shrink: 0;
+        }
+
+        .link-badge.free {
+            background: rgba(16, 185, 129, 0.2);
+            color: #10b981;
+        }
+
+        .link-badge.paid {
+            background: rgba(245, 158, 11, 0.2);
+            color: #f59e0b;
+        }
+
+        .link-badge.official {
+            background: rgba(59, 130, 246, 0.2);
+            color: #3b82f6;
+        }
+
+        /* Coordinates display */
+        .coords-display {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            background: rgba(15, 31, 61, 0.9);
+            padding: 10px 16px;
+            border-radius: 8px;
+            font-size: 0.8rem;
+            font-family: 'SF Mono', Monaco, monospace;
+            z-index: 1000;
+        }
+
+        /* Temperature unit toggle */
+        .temp-unit-toggle {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 12px;
+        }
+
+        .unit-label {
+            font-size: 0.9rem;
+            font-weight: 600;
+            color: #64748b;
+            transition: color 0.2s ease;
+        }
+
+        .unit-label.active {
+            color: #f59e0b;
+        }
+
+        .switch {
+            position: relative;
+            width: 50px;
+            height: 26px;
+        }
+
+        .switch input {
+            opacity: 0;
+            width: 0;
+            height: 0;
+        }
+
+        .slider {
+            position: absolute;
+            cursor: pointer;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(59, 130, 246, 0.3);
+            transition: 0.3s;
+            border-radius: 26px;
+        }
+
+        .slider:before {
+            position: absolute;
+            content: "";
+            height: 20px;
+            width: 20px;
+            left: 3px;
+            bottom: 3px;
+            background: #f59e0b;
+            transition: 0.3s;
+            border-radius: 50%;
+        }
+
+        .switch input:checked + .slider {
+            background: rgba(59, 130, 246, 0.3);
+        }
+
+        .switch input:checked + .slider:before {
+            transform: translateX(24px);
+        }
+
+        /* Launch point selector */
+        .launch-point-selector {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .launch-select {
+            width: 100%;
+            padding: 12px;
+            background: rgba(30, 41, 59, 0.8);
+            border: 1px solid rgba(59, 130, 246, 0.2);
+            border-radius: 8px;
+            color: #e2e8f0;
+            font-size: 0.85rem;
+            cursor: pointer;
+        }
+
+        .launch-select:focus {
+            outline: none;
+            border-color: rgba(59, 130, 246, 0.5);
+        }
+
+        .launch-select option {
+            background: #1e293b;
+            color: #e2e8f0;
+        }
+
+        .launch-select optgroup {
+            background: #0f172a;
+            color: #94a3b8;
+            font-weight: 600;
+        }
+
+        .custom-coords {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .or-divider {
+            font-size: 0.7rem;
+            color: #64748b;
+            text-align: center;
+        }
+
+        .coord-inputs {
+            display: flex;
+            gap: 8px;
+        }
+
+        .coord-inputs input {
+            flex: 1;
+            padding: 10px;
+            background: rgba(30, 41, 59, 0.8);
+            border: 1px solid rgba(59, 130, 246, 0.2);
+            border-radius: 6px;
+            color: #e2e8f0;
+            font-size: 0.85rem;
+            width: 80px;
+        }
+
+        .coord-inputs input:focus {
+            outline: none;
+            border-color: rgba(59, 130, 246, 0.5);
+        }
+
+        .set-btn {
+            padding: 10px 16px;
+            background: #3b82f6;
+            border: none;
+            border-radius: 6px;
+            color: white;
+            font-size: 0.85rem;
+            cursor: pointer;
+            transition: background 0.2s ease;
+        }
+
+        .set-btn:hover {
+            background: #2563eb;
+        }
+
+        .launch-info {
+            margin-top: 4px;
+        }
+
+        .launch-active {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 12px;
+            background: rgba(245, 158, 11, 0.15);
+            border: 1px solid rgba(245, 158, 11, 0.3);
+            border-radius: 8px;
+        }
+
+        .launch-icon {
+            font-size: 1.2rem;
+        }
+
+        .launch-active span:nth-child(2) {
+            flex: 1;
+            font-size: 0.85rem;
+            font-weight: 500;
+        }
+
+        .clear-btn {
+            background: none;
+            border: none;
+            color: #64748b;
+            font-size: 1.2rem;
+            cursor: pointer;
+            padding: 0 4px;
+        }
+
+        .clear-btn:hover {
+            color: #ef4444;
+        }
+
+        /* Recommendations list */
+        .recommendations-list {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .recommendation-card {
+            padding: 14px;
+            background: rgba(30, 41, 59, 0.6);
+            border: 1px solid rgba(59, 130, 246, 0.15);
+            border-radius: 10px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .recommendation-card:hover {
+            background: rgba(30, 41, 59, 0.9);
+            border-color: rgba(59, 130, 246, 0.3);
+        }
+
+        .recommendation-card.best {
+            background: rgba(16, 185, 129, 0.1);
+            border-color: rgba(16, 185, 129, 0.3);
+        }
+
+        .rec-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 8px;
+        }
+
+        .rec-rank {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .rec-badge {
+            width: 22px;
+            height: 22px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.75rem;
+            font-weight: bold;
+            color: white;
+        }
+
+        .rec-badge.gold { background: linear-gradient(135deg, #f59e0b, #d97706); }
+        .rec-badge.silver { background: linear-gradient(135deg, #94a3b8, #64748b); }
+        .rec-badge.bronze { background: linear-gradient(135deg, #c2803d, #92400e); }
+
+        .rec-name {
+            font-weight: 600;
+            font-size: 0.9rem;
+        }
+
+        .rec-score {
+            font-size: 0.75rem;
+            color: #10b981;
+            font-weight: 600;
+        }
+
+        .rec-details {
+            display: flex;
+            gap: 16px;
+            font-size: 0.75rem;
+            color: #94a3b8;
+        }
+
+        .rec-detail {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+
+        .rec-detail-icon {
+            font-size: 0.9rem;
+        }
+
+        .rec-detail strong {
+            color: #e2e8f0;
+        }
+
+        /* Launch marker on map */
+        .launch-marker {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .launch-marker-inner {
+            width: 32px;
+            height: 32px;
+            background: linear-gradient(135deg, #f59e0b, #d97706);
+            border: 3px solid white;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 16px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.3);
+        }
+
+        /* Route line */
+        .route-line {
+            stroke-dasharray: 8, 8;
+            animation: dash 1s linear infinite;
+        }
+
+        @keyframes dash {
+            to {
+                stroke-dashoffset: -16;
+            }
+        }
+
+        /* Loading overlay */
+        .loading-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(10, 22, 40, 0.8);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 2000;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.3s ease;
+        }
+
+        .loading-overlay.visible {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        .loading-spinner {
+            text-align: center;
+        }
+
+        .spinner {
+            width: 50px;
+            height: 50px;
+            border: 4px solid rgba(59, 130, 246, 0.2);
+            border-top-color: #3b82f6;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        .loading-text {
+            margin-top: 16px;
+            font-size: 0.9rem;
+            color: #94a3b8;
+        }
+
+        /* Custom Leaflet styles */
+        .leaflet-container {
+            background: #0a1628;
+        }
+
+        .leaflet-control-zoom {
+            border: none !important;
+        }
+
+        .leaflet-control-zoom a {
+            background: rgba(15, 31, 61, 0.9) !important;
+            color: #e2e8f0 !important;
+            border: 1px solid rgba(59, 130, 246, 0.2) !important;
+        }
+
+        .leaflet-control-zoom a:hover {
+            background: rgba(59, 130, 246, 0.3) !important;
+        }
+
+        /* Tooltip styling */
+        .leaflet-tooltip {
+            background: rgba(15, 31, 61, 0.95);
+            border: 1px solid rgba(59, 130, 246, 0.3);
+            color: #e2e8f0;
+            font-family: inherit;
+            padding: 8px 12px;
+            border-radius: 6px;
+        }
+
+        .leaflet-tooltip-top:before {
+            border-top-color: rgba(59, 130, 246, 0.3);
+        }
+
+        /* Attribution styling */
+        .leaflet-control-attribution {
+            background: rgba(15, 31, 61, 0.8) !important;
+            color: #64748b !important;
+            font-size: 10px !important;
+        }
+
+        .leaflet-control-attribution a {
+            color: #3b82f6 !important;
+        }
+
+        /* Hotspot marker */
+        .hotspot-marker {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            color: #1e293b;
+            text-shadow: 0 0 2px white;
+        }
+    </style>
+</head>
+<body>
+    <div class="app-container">
+        <div class="sidebar-overlay" id="sidebar-overlay" onclick="toggleSidebar()"></div>
+        <aside class="sidebar" id="sidebar">
+            <div class="logo">
+                <h1><span>🐟</span> Tom's Tuna Locator</h1>
+                <p>Live Oceanographic Data • Atlantic Waters</p>
+            </div>
+
+            <div class="section">
+                <div class="section-title">Launch Point</div>
+                <div class="launch-point-selector">
+                    <select id="launch-preset" class="launch-select">
+                        <option value="">-- Select a port --</option>
+                        <optgroup label="USA - Connecticut">
+                            <option value="41.28,-72.90">New Haven, CT</option>
+                            <option value="41.33,-72.53">Guilford, CT</option>
+                            <option value="41.27,-72.35">Clinton, CT</option>
+                            <option value="41.28,-72.19">Old Saybrook, CT</option>
+                            <option value="41.36,-72.10">Niantic, CT</option>
+                            <option value="41.35,-72.08">Waterford, CT</option>
+                            <option value="41.33,-71.97">New London, CT</option>
+                            <option value="41.32,-71.91">Groton, CT</option>
+                            <option value="41.38,-71.83">Mystic, CT</option>
+                            <option value="41.33,-71.85">Noank, CT</option>
+                            <option value="41.04,-73.54">Stamford, CT</option>
+                            <option value="41.17,-73.19">Norwalk, CT</option>
+                            <option value="41.18,-73.13">Westport, CT</option>
+                            <option value="41.20,-73.02">Fairfield, CT</option>
+                            <option value="41.16,-73.22">Bridgeport, CT</option>
+                        </optgroup>
+                        <optgroup label="USA - New England">
+                            <option value="41.52,-70.67">Hyannis, MA</option>
+                            <option value="41.29,-70.10">Nantucket, MA</option>
+                            <option value="41.38,-71.51">Point Judith, RI</option>
+                            <option value="41.36,-72.10">Montauk, NY</option>
+                            <option value="40.95,-71.55">Block Island, RI</option>
+                            <option value="42.36,-70.92">Boston, MA</option>
+                            <option value="42.52,-70.88">Gloucester, MA</option>
+                            <option value="43.08,-70.74">Portsmouth, NH</option>
+                            <option value="43.66,-70.25">Portland, ME</option>
+                        </optgroup>
+                        <optgroup label="USA - Mid-Atlantic">
+                            <option value="40.83,-74.00">New York/NJ</option>
+                            <option value="40.10,-74.02">Belmar, NJ</option>
+                            <option value="39.95,-74.07">Point Pleasant, NJ</option>
+                            <option value="39.37,-74.42">Atlantic City, NJ</option>
+                            <option value="38.78,-75.09">Cape May, NJ</option>
+                            <option value="38.33,-75.08">Ocean City, MD</option>
+                            <option value="36.93,-76.24">Virginia Beach, VA</option>
+                            <option value="35.75,-75.53">Oregon Inlet, NC</option>
+                            <option value="34.72,-76.67">Morehead City, NC</option>
+                        </optgroup>
+                        <optgroup label="USA - Southeast">
+                            <option value="33.65,-78.92">Murrells Inlet, SC</option>
+                            <option value="32.78,-79.93">Charleston, SC</option>
+                            <option value="31.13,-81.40">St. Simons Island, GA</option>
+                            <option value="30.40,-81.40">Jacksonville, FL</option>
+                            <option value="29.07,-80.93">Ponce Inlet, FL</option>
+                            <option value="27.47,-80.32">Fort Pierce, FL</option>
+                            <option value="26.78,-80.05">Palm Beach, FL</option>
+                            <option value="25.77,-80.13">Miami, FL</option>
+                            <option value="24.56,-81.80">Key West, FL</option>
+                        </optgroup>
+                        <optgroup label="USA - Gulf of Mexico">
+                            <option value="29.95,-90.07">New Orleans, LA</option>
+                            <option value="29.31,-94.79">Galveston, TX</option>
+                            <option value="27.84,-97.07">Port Aransas, TX</option>
+                            <option value="30.40,-87.21">Pensacola, FL</option>
+                            <option value="30.23,-85.83">Panama City, FL</option>
+                            <option value="27.64,-82.73">St. Petersburg, FL</option>
+                        </optgroup>
+                        <optgroup label="Ireland - West Coast">
+                            <option value="53.27,-9.05">Galway</option>
+                            <option value="53.80,-9.52">Westport</option>
+                            <option value="51.84,-10.24">Cahersiveen</option>
+                            <option value="51.94,-10.13">Portmagee</option>
+                            <option value="52.27,-9.88">Dingle</option>
+                            <option value="54.27,-8.47">Killybegs</option>
+                        </optgroup>
+                        <optgroup label="Ireland - South Coast">
+                            <option value="51.85,-8.30">Kinsale</option>
+                            <option value="51.70,-9.45">Baltimore</option>
+                            <option value="51.63,-9.90">Castletownbere</option>
+                            <option value="52.10,-7.63">Dunmore East</option>
+                        </optgroup>
+                        <optgroup label="UK - Southwest">
+                            <option value="50.15,-5.07">Falmouth</option>
+                            <option value="50.37,-4.14">Plymouth</option>
+                            <option value="50.72,-1.98">Poole</option>
+                        </optgroup>
+                        <optgroup label="France - Brittany/Biscay">
+                            <option value="48.38,-4.50">Brest</option>
+                            <option value="47.65,-2.75">Lorient</option>
+                            <option value="47.10,-2.10">Saint-Nazaire</option>
+                        </optgroup>
+                        <optgroup label="Spain - North">
+                            <option value="43.37,-8.40">A Coruña</option>
+                            <option value="43.47,-3.80">Santander</option>
+                        </optgroup>
+                    </select>
+                    <div class="custom-coords">
+                        <span class="or-divider">or enter coordinates</span>
+                        <div class="coord-inputs">
+                            <input type="number" id="launch-lat" placeholder="Lat" step="0.01" min="-90" max="90">
+                            <input type="number" id="launch-lng" placeholder="Lng" step="0.01" min="-180" max="180">
+                            <button onclick="setCustomLaunchPoint()" class="set-btn">Set</button>
+                        </div>
+                    </div>
+                    <div class="launch-info" id="launch-info" style="display: none;">
+                        <div class="launch-active">
+                            <span class="launch-icon">⚓</span>
+                            <span id="launch-name">-</span>
+                            <button onclick="clearLaunchPoint()" class="clear-btn">×</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="section" id="recommendations-section" style="display: none;">
+                <div class="section-title">🎯 Recommended Spots</div>
+                <div class="recommendations-list" id="recommendations-list">
+                    <!-- Populated dynamically -->
+                </div>
+            </div>
+
+            <div class="section">
+                <div class="section-title">Target Species</div>
+                <div class="species-grid">
+                    <div class="species-btn active" data-species="bluefin">
+                        <span>🔵</span>
+                        <strong>Bluefin</strong>
+                        <small>14-20°C optimal</small>
+                    </div>
+                    <div class="species-btn" data-species="yellowfin">
+                        <span>🟡</span>
+                        <strong>Yellowfin</strong>
+                        <small>20-28°C optimal</small>
+                    </div>
+                    <div class="species-btn" data-species="bigeye">
+                        <span>🟤</span>
+                        <strong>Bigeye</strong>
+                        <small>17-22°C optimal</small>
+                    </div>
+                    <div class="species-btn" data-species="albacore">
+                        <span>⚪</span>
+                        <strong>Albacore</strong>
+                        <small>15-21°C optimal</small>
+                    </div>
+                </div>
+            </div>
+
+            <div class="section">
+                <div class="section-title">Live Data Layers</div>
+                
+                <div class="layer-toggle active" data-layer="sst">
+                    <div class="layer-info">
+                        <div class="layer-icon sst">🌡️</div>
+                        <div>
+                            <div class="layer-name">Sea Surface Temperature</div>
+                            <div class="layer-desc">NASA JPL MUR SST • 1km resolution</div>
+                        </div>
+                    </div>
+                    <div class="toggle-switch"></div>
+                </div>
+                <div class="opacity-control" data-layer="sst">
+                    <label>Opacity: <span class="opacity-value">70%</span></label>
+                    <input type="range" class="opacity-slider" min="0" max="100" value="70">
+                </div>
+
+                <div class="layer-toggle" data-layer="chlorophyll">
+                    <div class="layer-info">
+                        <div class="layer-icon chlorophyll">🌿</div>
+                        <div>
+                            <div class="layer-name">Chlorophyll-a</div>
+                            <div class="layer-desc">NOAA VIIRS • Phytoplankton density</div>
+                        </div>
+                    </div>
+                    <div class="toggle-switch"></div>
+                </div>
+                <div class="opacity-control" data-layer="chlorophyll" style="display: none;">
+                    <label>Opacity: <span class="opacity-value">70%</span></label>
+                    <input type="range" class="opacity-slider" min="0" max="100" value="70">
+                </div>
+
+                <div class="layer-toggle" data-layer="bathymetry">
+                    <div class="layer-info">
+                        <div class="layer-icon bathymetry">🌊</div>
+                        <div>
+                            <div class="layer-name">Bathymetry</div>
+                            <div class="layer-desc">SRTM30+ • Seafloor topography</div>
+                        </div>
+                    </div>
+                    <div class="toggle-switch"></div>
+                </div>
+                <div class="opacity-control" data-layer="bathymetry" style="display: none;">
+                    <label>Opacity: <span class="opacity-value">50%</span></label>
+                    <input type="range" class="opacity-slider" min="0" max="100" value="50">
+                </div>
+
+                <div class="layer-toggle active" data-layer="hotspots">
+                    <div class="layer-info">
+                        <div class="layer-icon hotspots">🎯</div>
+                        <div>
+                            <div class="layer-name">Predicted Hotspots</div>
+                            <div class="layer-desc">AI-calculated fishing zones</div>
+                        </div>
+                    </div>
+                    <div class="toggle-switch"></div>
+                </div>
+            </div>
+
+            <div class="section">
+                <div class="section-title">Temperature Unit</div>
+                <div class="temp-unit-toggle">
+                    <span class="unit-label" data-unit="C">°C</span>
+                    <label class="switch">
+                        <input type="checkbox" id="temp-unit-switch" onchange="toggleTempUnit()">
+                        <span class="slider"></span>
+                    </label>
+                    <span class="unit-label" data-unit="F">°F</span>
+                </div>
+            </div>
+
+            <div class="section">
+                <div class="section-title">SST Color Scale</div>
+                <div class="gradient-bar" style="background: linear-gradient(90deg, #313695, #4575b4, #74add1, #abd9e9, #e0f3f8, #ffffbf, #fee090, #fdae61, #f46d43, #d73027, #a50026);"></div>
+                <div class="gradient-labels">
+                    <span>8°C</span>
+                    <span>14°C</span>
+                    <span>20°C</span>
+                    <span>26°C</span>
+                </div>
+            </div>
+
+            <div class="section">
+                <div class="section-title">Data Date</div>
+                <div class="date-picker">
+                    <input type="date" id="data-date">
+                    <button onclick="updateDataDate()">Apply</button>
+                </div>
+                <p style="font-size: 0.7rem; color: #64748b; margin-top: 8px;">
+                    Leave blank for latest available data
+                </p>
+            </div>
+
+            <div class="section">
+                <div class="section-title">Data Sources</div>
+                <div class="data-status">
+                    <div class="status-row">
+                        <div class="status-dot live"></div>
+                        <span>SST: NOAA CoastWatch ERDDAP</span>
+                    </div>
+                    <div class="status-row">
+                        <div class="status-dot live"></div>
+                        <span>Chlorophyll: NOAA VIIRS</span>
+                    </div>
+                    <div class="status-row">
+                        <div class="status-dot live"></div>
+                        <span>Bathymetry: SRTM30+</span>
+                    </div>
+                </div>
+                <p style="font-size: 0.65rem; color: #475569; margin-top: 10px; line-height: 1.4;">
+                    Data provided free by NOAA/NASA.<br>
+                    Updated daily. No API key required.
+                </p>
+            </div>
+
+            <div class="section">
+                <div class="section-title">📰 Third-Party Reports & Charts</div>
+                <p style="font-size: 0.7rem; color: #94a3b8; margin-bottom: 12px;">
+                    Professional fishing forecasts and reports from trusted sources:
+                </p>
+                
+                <div class="third-party-group">
+                    <div class="third-party-header">🇺🇸 US Atlantic</div>
+                    <a href="https://roffs.com/" target="_blank" class="third-party-link">
+                        <span class="link-icon">🎯</span>
+                        <span class="link-info">
+                            <strong>ROFFS</strong>
+                            <small>Pro fishing forecasts • SST/Chlorophyll analysis</small>
+                        </span>
+                        <span class="link-badge paid">Paid</span>
+                    </a>
+                    <a href="https://realtime-navigator.com/" target="_blank" class="third-party-link">
+                        <span class="link-icon">🛰️</span>
+                        <span class="link-info">
+                            <strong>Hilton's Realtime Navigator</strong>
+                            <small>Satellite charts • Currents • Altimetry</small>
+                        </span>
+                        <span class="link-badge paid">Paid</span>
+                    </a>
+                    <a href="https://onthewater.com/regions/offshore" target="_blank" class="third-party-link">
+                        <span class="link-icon">📰</span>
+                        <span class="link-info">
+                            <strong>On The Water</strong>
+                            <small>Weekly offshore reports • NE & Mid-Atlantic</small>
+                        </span>
+                        <span class="link-badge free">Free</span>
+                    </a>
+                    <a href="https://www.thefisherman.com/area/new-jersey-delaware-bay-offshore/" target="_blank" class="third-party-link">
+                        <span class="link-icon">📰</span>
+                        <span class="link-info">
+                            <strong>The Fisherman</strong>
+                            <small>NJ/DE offshore reports • Canyon updates</small>
+                        </span>
+                        <span class="link-badge free">Free</span>
+                    </a>
+                    <a href="https://www.fishtalkmag.com/fishing-reports/coastal" target="_blank" class="third-party-link">
+                        <span class="link-icon">📰</span>
+                        <span class="link-info">
+                            <strong>FishTalk Magazine</strong>
+                            <small>Mid-Atlantic coastal reports</small>
+                        </span>
+                        <span class="link-badge free">Free</span>
+                    </a>
+                </div>
+
+                <div class="third-party-group">
+                    <div class="third-party-header">🇮🇪 Ireland</div>
+                    <a href="https://www.fisheriesireland.ie/research/tuna-chart" target="_blank" class="third-party-link">
+                        <span class="link-icon">🏛️</span>
+                        <span class="link-info">
+                            <strong>Tuna CHART (IFI)</strong>
+                            <small>Official tagging program • Season: Jul-Nov</small>
+                        </span>
+                        <span class="link-badge official">Official</span>
+                    </a>
+                    <a href="https://fishinginireland.info/" target="_blank" class="third-party-link">
+                        <span class="link-icon">📰</span>
+                        <span class="link-info">
+                            <strong>Fishing in Ireland</strong>
+                            <small>Sea fishing reports • Bluefin updates</small>
+                        </span>
+                        <span class="link-badge free">Free</span>
+                    </a>
+                </div>
+
+                <div class="third-party-group">
+                    <div class="third-party-header">🇬🇧 UK</div>
+                    <a href="https://www.gov.uk/guidance/bluefin-tuna-bft-fisheries-in-2025" target="_blank" class="third-party-link">
+                        <span class="link-icon">🏛️</span>
+                        <span class="link-info">
+                            <strong>MMO Bluefin Info</strong>
+                            <small>Official UK regulations & permits</small>
+                        </span>
+                        <span class="link-badge official">Official</span>
+                    </a>
+                </div>
+
+                <div class="third-party-group">
+                    <div class="third-party-header">🇺🇸 Regulations</div>
+                    <a href="https://hmspermits.noaa.gov/news" target="_blank" class="third-party-link">
+                        <span class="link-icon">🏛️</span>
+                        <span class="link-info">
+                            <strong>NOAA HMS Permits</strong>
+                            <small>US Atlantic tuna regulations & closures</small>
+                        </span>
+                        <span class="link-badge official">Official</span>
+                    </a>
+                </div>
+            </div>
+        </aside>
+
+        <main class="map-container">
+            <button class="sidebar-toggle" id="sidebar-toggle" onclick="toggleSidebar()" title="Toggle menu">
+                <span class="icon-open">☰</span>
+                <span class="icon-close">✕</span>
+            </button>
+            <div id="map"></div>
+            
+            <div class="coords-display">
+                <span id="coords">53.0000°N, 10.0000°W</span>
+            </div>
+
+            <div class="info-panel" id="info-panel">
+                <button class="close-panel" onclick="closeInfoPanel()">×</button>
+                <h3>🎯 Hotspot Analysis</h3>
+                <div class="info-row">
+                    <span class="info-label">Location</span>
+                    <span class="info-value" id="info-location">-</span>
+                </div>
+                <div class="info-row">
+                    <span class="info-label">Est. SST</span>
+                    <span class="info-value" id="info-sst">-</span>
+                </div>
+                <div class="info-row">
+                    <span class="info-label">Chlorophyll</span>
+                    <span class="info-value" id="info-chlorophyll">-</span>
+                </div>
+                <div class="info-row">
+                    <span class="info-label">Depth Zone</span>
+                    <span class="info-value" id="info-depth">-</span>
+                </div>
+                <div class="info-row">
+                    <span class="info-label">Species Match</span>
+                    <span class="info-value" id="info-match">-</span>
+                </div>
+                <div class="info-row">
+                    <span class="info-label">
+                        Confidence 
+                        <button class="info-help-btn" onclick="toggleConfidenceExplainer(event)">?</button>
+                    </span>
+                    <span class="info-value" id="info-confidence">-</span>
+                </div>
+                <div class="confidence-explainer" id="confidence-explainer">
+                    <div class="explainer-header">
+                        <strong>How Confidence is Calculated</strong>
+                        <button class="explainer-close" onclick="toggleConfidenceExplainer(event)">×</button>
+                    </div>
+                    <div class="explainer-content">
+                        <p>The confidence score combines multiple factors that indicate tuna presence:</p>
+                        <div class="explainer-factors">
+                            <div class="factor">
+                                <div class="factor-header">
+                                    <span class="factor-icon">🌡️</span>
+                                    <span class="factor-name">Temperature Match</span>
+                                    <span class="factor-weight">50%</span>
+                                </div>
+                                <p>How close the water temp is to your selected species' optimal range. Closer to optimal = higher score.</p>
+                            </div>
+                            <div class="factor">
+                                <div class="factor-header">
+                                    <span class="factor-icon">🌿</span>
+                                    <span class="factor-name">Chlorophyll Level</span>
+                                    <span class="factor-weight">25%</span>
+                                </div>
+                                <p>Indicates phytoplankton density, which attracts baitfish, which attracts tuna. Moderate levels are ideal.</p>
+                            </div>
+                            <div class="factor">
+                                <div class="factor-header">
+                                    <span class="factor-icon">🏔️</span>
+                                    <span class="factor-name">Structure Bonus</span>
+                                    <span class="factor-weight">15%</span>
+                                </div>
+                                <p>Canyons, banks, and shelf edges concentrate baitfish and create productive fishing zones.</p>
+                            </div>
+                            <div class="factor">
+                                <div class="factor-header">
+                                    <span class="factor-icon">📍</span>
+                                    <span class="factor-name">Base Productivity</span>
+                                    <span class="factor-weight">10%</span>
+                                </div>
+                                <p>Historical productivity of the area based on known fishing grounds.</p>
+                            </div>
+                        </div>
+                        <p class="explainer-note">💡 When a launch point is set, recommendations also factor in distance (40% accessibility, 60% fishing quality).</p>
+                    </div>
+                </div>
+                <div class="info-row" id="info-distance-row" style="display: none;">
+                    <span class="info-label">From Launch</span>
+                    <span class="info-value" id="info-distance">-</span>
+                </div>
+                <div class="info-row" id="info-bearing-row" style="display: none;">
+                    <span class="info-label">Bearing</span>
+                    <span class="info-value" id="info-bearing">-</span>
+                </div>
+                <div class="info-row" id="info-travel-row" style="display: none;">
+                    <span class="info-label">Est. Travel</span>
+                    <span class="info-value" id="info-travel">-</span>
+                </div>
+            </div>
+
+            <div class="loading-overlay" id="loading">
+                <div class="loading-spinner">
+                    <div class="spinner"></div>
+                    <div class="loading-text">Loading live data...</div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        // ============================================
+        // CONFIGURATION
+        // ============================================
+        
+        // NOAA ERDDAP WMS endpoints (no API key needed!)
+        const DATA_SOURCES = {
+            // NASA JPL MUR SST - Global, 0.01° resolution, daily
+            sst: {
+                baseUrl: 'https://coastwatch.pfeg.noaa.gov/erddap/wms/jplMURSST41/request',
+                layer: 'jplMURSST41:analysed_sst',
+                title: 'Sea Surface Temperature'
+            },
+            // NOAA VIIRS Chlorophyll - Global
+            chlorophyll: {
+                baseUrl: 'https://coastwatch.pfeg.noaa.gov/erddap/wms/nesdisVHNSQchlaDaily/request',
+                layer: 'nesdisVHNSQchlaDaily:chlor_a',
+                title: 'Chlorophyll-a'
+            },
+            // SRTM30+ Bathymetry
+            bathymetry: {
+                baseUrl: 'https://coastwatch.pfeg.noaa.gov/erddap/wms/usgsCeSrtm30v1/request',
+                layer: 'usgsCeSrtm30v1:topo',
+                title: 'Bathymetry'
+            }
+        };
+
+        // Species temperature preferences (Celsius)
+        const SPECIES_PREFS = {
+            bluefin: { 
+                min: 14, max: 20, optimal: 17,
+                name: 'Atlantic Bluefin',
+                depth: 'surface-200m',
+                chloroMin: 0.2, chloroMax: 1.5
+            },
+            yellowfin: { 
+                min: 20, max: 28, optimal: 24,
+                name: 'Yellowfin',
+                depth: 'surface-100m',
+                chloroMin: 0.1, chloroMax: 1.0
+            },
+            bigeye: { 
+                min: 17, max: 22, optimal: 19.5,
+                name: 'Bigeye',
+                depth: '100-300m',
+                chloroMin: 0.2, chloroMax: 1.2
+            },
+            albacore: { 
+                min: 15, max: 21, optimal: 18,
+                name: 'Albacore',
+                depth: 'surface-150m',
+                chloroMin: 0.3, chloroMax: 2.0
+            }
+        };
+
+        // Known productive areas for Atlantic waters (simplified hotspot seeds)
+        // In production, these would be calculated from real data
+        const PRODUCTIVE_ZONES = [
+            // === US ATLANTIC - NEW ENGLAND ===
+            { lat: 40.00, lng: -69.00, name: 'Hydrographer Canyon', depth: '100-500m', region: 'us' },
+            { lat: 39.80, lng: -69.50, name: 'Oceanographer Canyon', depth: '100-400m', region: 'us' },
+            { lat: 40.40, lng: -67.80, name: 'Georges Bank', depth: '50-150m', region: 'us' },
+            { lat: 39.95, lng: -68.50, name: 'Lydonia Canyon', depth: '100-300m', region: 'us' },
+            { lat: 41.10, lng: -66.20, name: 'Northeast Channel', depth: '200-400m', region: 'us' },
+            { lat: 40.50, lng: -68.00, name: 'Great South Channel', depth: '50-200m', region: 'us' },
+            
+            // === US ATLANTIC - MID-ATLANTIC ===
+            { lat: 39.00, lng: -72.50, name: 'Hudson Canyon', depth: '100-500m', region: 'us' },
+            { lat: 38.50, lng: -73.00, name: 'Wilmington Canyon', depth: '100-400m', region: 'us' },
+            { lat: 37.90, lng: -73.80, name: 'Baltimore Canyon', depth: '100-400m', region: 'us' },
+            { lat: 37.40, lng: -74.20, name: 'Washington Canyon', depth: '100-300m', region: 'us' },
+            { lat: 37.00, lng: -74.40, name: 'Norfolk Canyon', depth: '100-400m', region: 'us' },
+            { lat: 38.80, lng: -72.80, name: 'Toms Canyon', depth: '100-300m', region: 'us' },
+            { lat: 38.20, lng: -73.50, name: 'Spencer Canyon', depth: '100-300m', region: 'us' },
+            
+            // === US ATLANTIC - SOUTHEAST / GULF STREAM ===
+            { lat: 35.50, lng: -74.50, name: 'The Point (Hatteras)', depth: '50-200m', region: 'us' },
+            { lat: 34.20, lng: -76.00, name: 'Big Rock', depth: '100-300m', region: 'us' },
+            { lat: 33.50, lng: -76.50, name: 'The Steeples', depth: '100-400m', region: 'us' },
+            { lat: 32.00, lng: -78.50, name: 'Charleston Bump', depth: '200-500m', region: 'us' },
+            { lat: 31.00, lng: -79.00, name: 'Georgetown Hole', depth: '100-300m', region: 'us' },
+            { lat: 28.50, lng: -79.80, name: 'The Humps', depth: '100-200m', region: 'us' },
+            { lat: 26.50, lng: -79.50, name: 'Palm Beach Drop-off', depth: '100-300m', region: 'us' },
+            
+            // === US ATLANTIC - FLORIDA / BAHAMAS ===
+            { lat: 25.00, lng: -79.50, name: 'Miami Blue Water', depth: '200-400m', region: 'us' },
+            { lat: 24.50, lng: -81.00, name: 'Key West Grounds', depth: '100-300m', region: 'us' },
+            { lat: 25.80, lng: -79.00, name: 'Bimini Edge', depth: '300-600m', region: 'us' },
+            
+            // === EUROPEAN - IRELAND ===
+            { lat: 52.50, lng: -13.50, name: 'Porcupine Bank', depth: '200-500m', region: 'eu' },
+            { lat: 52.00, lng: -14.00, name: 'Porcupine Bank South', depth: '150-400m', region: 'eu' },
+            { lat: 50.50, lng: -10.50, name: 'Celtic Sea Shelf', depth: '100-200m', region: 'eu' },
+            { lat: 51.00, lng: -11.00, name: 'Celtic Shelf Edge', depth: '150-300m', region: 'eu' },
+            { lat: 55.00, lng: -14.00, name: 'Rockall Trough', depth: '500-1000m', region: 'eu' },
+            { lat: 54.50, lng: -13.00, name: 'Rockall East', depth: '300-600m', region: 'eu' },
+            { lat: 53.50, lng: -12.00, name: 'West Ireland', depth: '100-200m', region: 'eu' },
+            { lat: 54.00, lng: -11.50, name: 'Donegal Shelf', depth: '80-150m', region: 'eu' },
+            
+            // === EUROPEAN - BAY OF BISCAY ===
+            { lat: 47.50, lng: -8.00, name: 'Bay of Biscay', depth: '100-300m', region: 'eu' },
+            { lat: 46.50, lng: -6.00, name: 'Biscay Shelf', depth: '50-150m', region: 'eu' },
+            { lat: 48.50, lng: -9.50, name: 'Goban Spur', depth: '200-400m', region: 'eu' },
+            { lat: 49.50, lng: -11.00, name: 'Southwest Approaches', depth: '150-300m', region: 'eu' },
+            { lat: 45.50, lng: -4.00, name: 'Santander Canyon', depth: '200-500m', region: 'eu' },
+        ];
+
+        // ============================================
+        // MAP INITIALIZATION
+        // ============================================
+
+        // Initialize map centered on Atlantic (between US and Europe)
+        const map = L.map('map', {
+            center: [40.0, -40.0],
+            zoom: 4,
+            minZoom: 3,
+            maxZoom: 10
+        });
+
+        // Dark ocean basemap
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+            attribution: '©OpenStreetMap, ©CartoDB | Data: NOAA/NASA',
+            subdomains: 'abcd',
+            maxZoom: 19
+        }).addTo(map);
+
+        // ============================================
+        // STATE MANAGEMENT
+        // ============================================
+
+        let currentSpecies = 'bluefin';
+        let selectedDate = null; // null = latest
+        let wmsLayers = {};
+        let hotspotLayer = null;
+        let activeLayers = {
+            sst: true,
+            chlorophyll: false,
+            bathymetry: false,
+            hotspots: true
+        };
+        let layerOpacities = {
+            sst: 0.7,
+            chlorophyll: 0.7,
+            bathymetry: 0.5
+        };
+
+        // Launch point state
+        let launchPoint = null;
+        let launchMarker = null;
+        let routeLines = [];
+        let rangeCircles = [];
+
+        // Temperature unit state (false = Celsius, true = Fahrenheit)
+        let useFahrenheit = false;
+
+        // ============================================
+        // TEMPERATURE CONVERSION
+        // ============================================
+
+        function celsiusToFahrenheit(c) {
+            return (c * 9/5) + 32;
+        }
+
+        function formatTemp(celsius) {
+            if (useFahrenheit) {
+                return `${celsiusToFahrenheit(celsius).toFixed(1)}°F`;
+            }
+            return `${celsius.toFixed(1)}°C`;
+        }
+
+        function formatTempRange(minC, maxC) {
+            if (useFahrenheit) {
+                return `${Math.round(celsiusToFahrenheit(minC))}-${Math.round(celsiusToFahrenheit(maxC))}°F`;
+            }
+            return `${minC}-${maxC}°C`;
+        }
+
+        function toggleTempUnit() {
+            useFahrenheit = document.getElementById('temp-unit-switch').checked;
+            
+            // Update unit label highlighting
+            document.querySelectorAll('.unit-label').forEach(label => {
+                const isActive = (label.dataset.unit === 'F') === useFahrenheit;
+                label.classList.toggle('active', isActive);
+            });
+
+            // Update species buttons with new temps
+            updateSpeciesDisplay();
+            
+            // Update color scale labels
+            updateColorScaleLabels();
+            
+            // Refresh recommendations if visible
+            if (launchPoint) {
+                updateRecommendations();
+            }
+
+            // Refresh info panel if visible
+            const infoPanel = document.getElementById('info-panel');
+            if (infoPanel.classList.contains('visible')) {
+                // Re-show current hotspot info - we'll need to track current hotspot
+                // For now, just close and let user click again
+            }
+        }
+
+        function updateSpeciesDisplay() {
+            document.querySelectorAll('.species-btn').forEach(btn => {
+                const species = btn.dataset.species;
+                const prefs = SPECIES_PREFS[species];
+                const small = btn.querySelector('small');
+                if (small && prefs) {
+                    small.textContent = `${formatTempRange(prefs.min, prefs.max)} optimal`;
+                }
+            });
+        }
+
+        function updateColorScaleLabels() {
+            const labels = document.querySelector('.gradient-labels');
+            if (labels) {
+                if (useFahrenheit) {
+                    labels.innerHTML = '<span>46°F</span><span>57°F</span><span>68°F</span><span>79°F</span>';
+                } else {
+                    labels.innerHTML = '<span>8°C</span><span>14°C</span><span>20°C</span><span>26°C</span>';
+                }
+            }
+        }
+
+        // Initialize temperature display
+        document.querySelector('.unit-label[data-unit="C"]').classList.add('active');
+
+        // ============================================
+        // SIDEBAR TOGGLE
+        // ============================================
+
+        function toggleSidebar() {
+            const sidebar = document.getElementById('sidebar');
+            const overlay = document.getElementById('sidebar-overlay');
+            const toggle = document.getElementById('sidebar-toggle');
+            
+            sidebar.classList.toggle('collapsed');
+            
+            // On mobile, show/hide overlay
+            if (window.innerWidth <= 768) {
+                overlay.classList.toggle('visible', !sidebar.classList.contains('collapsed'));
+            }
+            
+            // Update toggle button icon visibility via CSS class
+            toggle.classList.toggle('is-collapsed', sidebar.classList.contains('collapsed'));
+            
+            // Trigger map resize after transition
+            setTimeout(() => {
+                map.invalidateSize();
+            }, 300);
+        }
+
+        // Auto-collapse sidebar on mobile initially
+        function checkMobileView() {
+            const sidebar = document.getElementById('sidebar');
+            if (window.innerWidth <= 768 && !sidebar.classList.contains('collapsed')) {
+                sidebar.classList.add('collapsed');
+            }
+        }
+
+        // Check on load and resize
+        window.addEventListener('resize', () => {
+            const overlay = document.getElementById('sidebar-overlay');
+            if (window.innerWidth > 768) {
+                overlay.classList.remove('visible');
+            }
+            map.invalidateSize();
+        });
+
+        // Run initial check
+        checkMobileView();
+
+        // ============================================
+        // DISTANCE & NAVIGATION CALCULATIONS
+        // ============================================
+
+        // Haversine formula for distance between two points
+        function calculateDistance(lat1, lng1, lat2, lng2) {
+            const R = 3440.065; // Earth radius in nautical miles
+            const dLat = toRad(lat2 - lat1);
+            const dLng = toRad(lng2 - lng1);
+            const a = Math.sin(dLat/2) * Math.sin(dLat/2) +
+                      Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+                      Math.sin(dLng/2) * Math.sin(dLng/2);
+            const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+            return R * c;
+        }
+
+        function toRad(deg) {
+            return deg * Math.PI / 180;
+        }
+
+        function toDeg(rad) {
+            return rad * 180 / Math.PI;
+        }
+
+        // Calculate bearing from point 1 to point 2
+        function calculateBearing(lat1, lng1, lat2, lng2) {
+            const dLng = toRad(lng2 - lng1);
+            const y = Math.sin(dLng) * Math.cos(toRad(lat2));
+            const x = Math.cos(toRad(lat1)) * Math.sin(toRad(lat2)) -
+                      Math.sin(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.cos(dLng);
+            let bearing = toDeg(Math.atan2(y, x));
+            return (bearing + 360) % 360;
+        }
+
+        // Convert bearing to compass direction
+        function bearingToCompass(bearing) {
+            const directions = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 
+                               'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+            const index = Math.round(bearing / 22.5) % 16;
+            return directions[index];
+        }
+
+        // Estimate travel time (assumes average cruising speed)
+        function estimateTravelTime(distanceNm, speedKnots = 20) {
+            const hours = distanceNm / speedKnots;
+            if (hours < 1) {
+                return `${Math.round(hours * 60)} min`;
+            } else {
+                const h = Math.floor(hours);
+                const m = Math.round((hours - h) * 60);
+                return m > 0 ? `${h}h ${m}m` : `${h}h`;
+            }
+        }
+
+        // ============================================
+        // LAUNCH POINT FUNCTIONS
+        // ============================================
+
+        function setLaunchPoint(lat, lng, name) {
+            launchPoint = { lat, lng, name };
+
+            // Update UI
+            document.getElementById('launch-info').style.display = 'block';
+            document.getElementById('launch-name').textContent = name;
+            document.getElementById('recommendations-section').style.display = 'block';
+
+            // Add marker to map
+            if (launchMarker) {
+                map.removeLayer(launchMarker);
+            }
+
+            const launchIcon = L.divIcon({
+                className: 'launch-marker',
+                html: `<div class="launch-marker-inner">⚓</div>`,
+                iconSize: [32, 32],
+                iconAnchor: [16, 16]
+            });
+
+            launchMarker = L.marker([lat, lng], { icon: launchIcon })
+                .addTo(map)
+                .bindTooltip(`Launch: ${name}`, { direction: 'top', offset: [0, -16] });
+
+            // Add range circles (50nm, 100nm)
+            clearRangeCircles();
+            [50, 100].forEach(range => {
+                const circle = L.circle([lat, lng], {
+                    radius: range * 1852, // Convert nm to meters
+                    color: 'rgba(245, 158, 11, 0.4)',
+                    fillColor: 'rgba(245, 158, 11, 0.05)',
+                    fillOpacity: 1,
+                    weight: 1,
+                    dashArray: '5, 5'
+                }).addTo(map);
+                circle.bindTooltip(`${range}nm range`, { sticky: true });
+                rangeCircles.push(circle);
+            });
+
+            // Update hotspots with distance info (recalculates for the right region)
+            updateHotspots();
+            updateRecommendations();
+
+            // Pan map to show launch point and relevant hotspots
+            const hotspots = calculateHotspots();
+            if (hotspots.length > 0) {
+                const bounds = L.latLngBounds([[lat, lng]]);
+                hotspots.slice(0, 3).forEach(h => bounds.extend([h.lat, h.lng]));
+                map.fitBounds(bounds, { padding: [50, 50], maxZoom: 7 });
+            } else {
+                // Just zoom to launch point area
+                map.setView([lat, lng], 6);
+            }
+        }
+
+        function setLaunchFromPreset() {
+            const select = document.getElementById('launch-preset');
+            if (select.value) {
+                const [lat, lng] = select.value.split(',').map(Number);
+                const name = select.options[select.selectedIndex].text;
+                setLaunchPoint(lat, lng, name);
+            }
+        }
+
+        function setCustomLaunchPoint() {
+            const lat = parseFloat(document.getElementById('launch-lat').value);
+            const lng = parseFloat(document.getElementById('launch-lng').value);
+            
+            if (!isNaN(lat) && !isNaN(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+                setLaunchPoint(lat, lng, `${lat.toFixed(2)}°, ${lng.toFixed(2)}°`);
+                // Clear preset
+                document.getElementById('launch-preset').value = '';
+            } else {
+                alert('Please enter valid coordinates');
+            }
+        }
+
+        function clearLaunchPoint() {
+            launchPoint = null;
+            
+            if (launchMarker) {
+                map.removeLayer(launchMarker);
+                launchMarker = null;
+            }
+            
+            clearRouteLines();
+            clearRangeCircles();
+            
+            document.getElementById('launch-info').style.display = 'none';
+            document.getElementById('recommendations-section').style.display = 'none';
+            document.getElementById('launch-preset').value = '';
+            document.getElementById('launch-lat').value = '';
+            document.getElementById('launch-lng').value = '';
+
+            updateHotspots();
+        }
+
+        function clearRouteLines() {
+            routeLines.forEach(line => map.removeLayer(line));
+            routeLines = [];
+        }
+
+        function clearRangeCircles() {
+            rangeCircles.forEach(circle => map.removeLayer(circle));
+            rangeCircles = [];
+        }
+
+        // ============================================
+        // RECOMMENDATIONS
+        // ============================================
+
+        function updateRecommendations() {
+            if (!launchPoint) return;
+
+            const hotspots = calculateHotspots();
+            const listEl = document.getElementById('recommendations-list');
+            
+            // Calculate combined score (fishing quality + accessibility)
+            const ranked = hotspots.map(spot => {
+                const distance = calculateDistance(launchPoint.lat, launchPoint.lng, spot.lat, spot.lng);
+                const bearing = calculateBearing(launchPoint.lat, launchPoint.lng, spot.lat, spot.lng);
+                const travelTime = estimateTravelTime(distance);
+                
+                // Distance penalty (closer is better, up to 150nm)
+                const distanceScore = Math.max(0, 1 - (distance / 150));
+                
+                // Combined score: 60% fishing quality, 40% accessibility
+                const combinedScore = (spot.score * 0.6) + (distanceScore * 0.4);
+                
+                return {
+                    ...spot,
+                    distance,
+                    bearing,
+                    compassDir: bearingToCompass(bearing),
+                    travelTime,
+                    distanceScore,
+                    combinedScore
+                };
+            }).sort((a, b) => b.combinedScore - a.combinedScore);
+
+            // Render recommendations
+            listEl.innerHTML = ranked.slice(0, 4).map((spot, i) => {
+                const badgeClass = i === 0 ? 'gold' : i === 1 ? 'silver' : i === 2 ? 'bronze' : '';
+                const cardClass = i === 0 ? 'best' : '';
+                
+                return `
+                    <div class="recommendation-card ${cardClass}" onclick="focusHotspot(${spot.lat}, ${spot.lng}, '${spot.name}')">
+                        <div class="rec-header">
+                            <div class="rec-rank">
+                                <div class="rec-badge ${badgeClass}">${i + 1}</div>
+                                <span class="rec-name">${spot.name}</span>
+                            </div>
+                            <span class="rec-score">${Math.round(spot.combinedScore * 100)}%</span>
+                        </div>
+                        <div class="rec-details">
+                            <div class="rec-detail">
+                                <span class="rec-detail-icon">📍</span>
+                                <strong>${spot.distance.toFixed(0)}nm</strong> ${spot.compassDir}
+                            </div>
+                            <div class="rec-detail">
+                                <span class="rec-detail-icon">⏱️</span>
+                                <strong>${spot.travelTime}</strong>
+                            </div>
+                            <div class="rec-detail">
+                                <span class="rec-detail-icon">🌡️</span>
+                                <strong>${formatTemp(spot.temp)}</strong>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            // Draw route to best spot
+            drawRouteToBest(ranked[0]);
+        }
+
+        function drawRouteToBest(spot) {
+            clearRouteLines();
+            
+            if (!launchPoint || !spot) return;
+
+            // Main route line
+            const routeLine = L.polyline(
+                [[launchPoint.lat, launchPoint.lng], [spot.lat, spot.lng]],
+                {
+                    color: '#f59e0b',
+                    weight: 3,
+                    opacity: 0.8,
+                    dashArray: '10, 10',
+                    className: 'route-line'
+                }
+            ).addTo(map);
+            
+            routeLines.push(routeLine);
+
+            // Distance label at midpoint
+            const midLat = (launchPoint.lat + spot.lat) / 2;
+            const midLng = (launchPoint.lng + spot.lng) / 2;
+            
+            const distLabel = L.marker([midLat, midLng], {
+                icon: L.divIcon({
+                    className: 'route-label',
+                    html: `<div style="
+                        background: rgba(15, 31, 61, 0.9);
+                        padding: 4px 8px;
+                        border-radius: 4px;
+                        font-size: 11px;
+                        color: #f59e0b;
+                        font-weight: 600;
+                        white-space: nowrap;
+                        border: 1px solid rgba(245, 158, 11, 0.3);
+                    ">${spot.distance.toFixed(0)}nm • ${spot.travelTime}</div>`,
+                    iconSize: [80, 20],
+                    iconAnchor: [40, 10]
+                })
+            }).addTo(map);
+            
+            routeLines.push(distLabel);
+        }
+
+        function focusHotspot(lat, lng, name) {
+            map.setView([lat, lng], 8);
+            
+            // Find and show info for this hotspot
+            const hotspots = calculateHotspots();
+            const spot = hotspots.find(h => h.lat === lat && h.lng === lng);
+            if (spot) {
+                const index = hotspots.indexOf(spot);
+                showHotspotInfo(spot, index);
+            }
+
+            // Draw route to this spot if launch point exists
+            if (launchPoint && spot) {
+                spot.distance = calculateDistance(launchPoint.lat, launchPoint.lng, lat, lng);
+                spot.travelTime = estimateTravelTime(spot.distance);
+                drawRouteToBest(spot);
+            }
+        }
+
+        // Event listener for preset dropdown
+        document.getElementById('launch-preset').addEventListener('change', setLaunchFromPreset);
+
+        // ============================================
+        // WMS LAYER FUNCTIONS
+        // ============================================
+
+        function createWMSLayer(sourceKey) {
+            const source = DATA_SOURCES[sourceKey];
+            if (!source) return null;
+
+            const params = {
+                layers: source.layer,
+                format: 'image/png',
+                transparent: true,
+                version: '1.3.0',
+                crs: L.CRS.EPSG4326
+            };
+
+            // Add time parameter if date selected
+            if (selectedDate && sourceKey !== 'bathymetry') {
+                params.time = selectedDate + 'T12:00:00Z';
+            }
+
+            return L.tileLayer.wms(source.baseUrl, params);
+        }
+
+        function initializeLayers() {
+            // Create WMS layers
+            Object.keys(DATA_SOURCES).forEach(key => {
+                wmsLayers[key] = createWMSLayer(key);
+                if (wmsLayers[key]) {
+                    wmsLayers[key].setOpacity(layerOpacities[key] || 0.7);
+                }
+            });
+
+            // Add active layers to map
+            if (activeLayers.sst && wmsLayers.sst) {
+                wmsLayers.sst.addTo(map);
+            }
+
+            // Initialize hotspots
+            updateHotspots();
+        }
+
+        function toggleLayer(layerKey) {
+            activeLayers[layerKey] = !activeLayers[layerKey];
+            
+            if (layerKey === 'hotspots') {
+                if (activeLayers.hotspots && hotspotLayer) {
+                    hotspotLayer.addTo(map);
+                } else if (hotspotLayer) {
+                    map.removeLayer(hotspotLayer);
+                }
+            } else if (wmsLayers[layerKey]) {
+                if (activeLayers[layerKey]) {
+                    wmsLayers[layerKey].addTo(map);
+                } else {
+                    map.removeLayer(wmsLayers[layerKey]);
+                }
+            }
+
+            // Show/hide opacity control
+            const opacityControl = document.querySelector(`.opacity-control[data-layer="${layerKey}"]`);
+            if (opacityControl) {
+                opacityControl.style.display = activeLayers[layerKey] ? 'block' : 'none';
+            }
+        }
+
+        function setLayerOpacity(layerKey, opacity) {
+            layerOpacities[layerKey] = opacity;
+            if (wmsLayers[layerKey]) {
+                wmsLayers[layerKey].setOpacity(opacity);
+            }
+        }
+
+        // ============================================
+        // HOTSPOT CALCULATION
+        // ============================================
+
+        function calculateHotspots() {
+            const prefs = SPECIES_PREFS[currentSpecies];
+            const hotspots = [];
+
+            // Determine which region to focus on based on launch point
+            let relevantZones = PRODUCTIVE_ZONES;
+            if (launchPoint) {
+                // If launch point is west of -30°, show US zones; otherwise show EU zones
+                const isUS = launchPoint.lng < -30;
+                relevantZones = PRODUCTIVE_ZONES.filter(z => 
+                    isUS ? z.region === 'us' : z.region === 'eu'
+                );
+            }
+
+            relevantZones.forEach(zone => {
+                // More sophisticated temperature model based on latitude and region
+                let baseTemp;
+                if (zone.region === 'us') {
+                    // US waters - warmer, especially south
+                    // Gulf Stream influence makes it warmer
+                    if (zone.lat < 30) {
+                        baseTemp = 26 + (Math.random() - 0.5) * 3; // Florida/Keys: 24-29°C
+                    } else if (zone.lat < 35) {
+                        baseTemp = 24 + (Math.random() - 0.5) * 4; // SE US: 22-26°C
+                    } else if (zone.lat < 40) {
+                        baseTemp = 20 + (Math.random() - 0.5) * 4; // Mid-Atlantic: 18-22°C
+                    } else {
+                        baseTemp = 16 + (Math.random() - 0.5) * 4; // New England: 14-18°C
+                    }
+                } else {
+                    // European waters - cooler
+                    const latFactor = (60 - zone.lat) / 15;
+                    baseTemp = 12 + latFactor * 6 + (Math.random() - 0.5) * 2;
+                }
+
+                // Seasonal variation (simplified)
+                const monthFactor = Math.sin((new Date().getMonth() - 3) / 12 * 2 * Math.PI);
+                const seasonalVar = monthFactor * 3;
+                const estimatedTemp = baseTemp + seasonalVar;
+
+                // Calculate temperature score
+                let tempScore = 0;
+                if (estimatedTemp >= prefs.min && estimatedTemp <= prefs.max) {
+                    const distFromOptimal = Math.abs(estimatedTemp - prefs.optimal);
+                    const range = (prefs.max - prefs.min) / 2;
+                    tempScore = Math.max(0, 1 - (distFromOptimal / range));
+                }
+
+                // Simulate chlorophyll (higher near shelf edges and canyons)
+                const isCanyon = zone.name.toLowerCase().includes('canyon');
+                const isShelf = zone.name.toLowerCase().includes('shelf') || zone.name.toLowerCase().includes('bank');
+                const chloroBase = isCanyon ? 0.6 : isShelf ? 0.5 : 0.35;
+                const estimatedChloro = chloroBase + Math.random() * 0.4;
+                
+                // Chlorophyll score
+                let chloroScore = 0;
+                if (estimatedChloro >= prefs.chloroMin && estimatedChloro <= prefs.chloroMax) {
+                    chloroScore = 0.8;
+                }
+
+                // Structure bonus (canyons and banks are productive)
+                const structureBonus = (isCanyon || isShelf) ? 0.15 : 0;
+
+                // Combined score with weights
+                const combinedScore = (tempScore * 0.5) + (chloroScore * 0.25) + structureBonus + 0.1;
+
+                if (combinedScore > 0.25) {
+                    hotspots.push({
+                        ...zone,
+                        temp: estimatedTemp,
+                        chloro: estimatedChloro,
+                        score: Math.min(1, combinedScore),
+                        tempScore,
+                        chloroScore
+                    });
+                }
+            });
+
+            return hotspots.sort((a, b) => b.score - a.score).slice(0, 10);
+        }
+
+        function updateHotspots() {
+            // Remove existing hotspot layer
+            if (hotspotLayer) {
+                map.removeLayer(hotspotLayer);
+            }
+
+            const hotspots = calculateHotspots();
+            hotspotLayer = L.layerGroup();
+
+            hotspots.forEach((spot, index) => {
+                const size = 20 + spot.score * 35;
+                const color = spot.score > 0.7 ? '#10b981' : spot.score > 0.5 ? '#f59e0b' : '#64748b';
+                
+                // Outer glow
+                const glow = L.circleMarker([spot.lat, spot.lng], {
+                    radius: size * 1.3,
+                    fillColor: color,
+                    fillOpacity: 0.15,
+                    stroke: false
+                });
+
+                // Main circle
+                const marker = L.circleMarker([spot.lat, spot.lng], {
+                    radius: size / 2,
+                    fillColor: color,
+                    fillOpacity: 0.6,
+                    color: '#ffffff',
+                    weight: 2,
+                    opacity: 0.8
+                });
+
+                // Rank label
+                const label = L.divIcon({
+                    className: 'hotspot-marker',
+                    html: `<div style="
+                        width: 24px;
+                        height: 24px;
+                        background: ${color};
+                        border: 2px solid white;
+                        border-radius: 50%;
+                        display: flex;
+                        align-items: center;
+                        justify-content: center;
+                        font-size: 11px;
+                        font-weight: bold;
+                        color: white;
+                        box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+                    ">${index + 1}</div>`,
+                    iconSize: [24, 24],
+                    iconAnchor: [12, 12]
+                });
+
+                const labelMarker = L.marker([spot.lat, spot.lng], { icon: label });
+
+                // Click handler
+                marker.on('click', () => showHotspotInfo(spot, index));
+                labelMarker.on('click', () => showHotspotInfo(spot, index));
+
+                // Tooltip
+                marker.bindTooltip(`#${index + 1} ${spot.name}`, {
+                    direction: 'top',
+                    offset: [0, -size/2]
+                });
+
+                glow.addTo(hotspotLayer);
+                marker.addTo(hotspotLayer);
+                labelMarker.addTo(hotspotLayer);
+            });
+
+            if (activeLayers.hotspots) {
+                hotspotLayer.addTo(map);
+            }
+        }
+
+        // ============================================
+        // INFO PANEL
+        // ============================================
+
+        function showHotspotInfo(spot, rank) {
+            const prefs = SPECIES_PREFS[currentSpecies];
+            const panel = document.getElementById('info-panel');
+            panel.classList.add('visible');
+
+            document.getElementById('info-location').textContent = spot.name;
+            document.getElementById('info-sst').textContent = formatTemp(spot.temp);
+            document.getElementById('info-chlorophyll').textContent = `${spot.chloro.toFixed(2)} mg/m³`;
+            document.getElementById('info-depth').textContent = spot.depth;
+            
+            // Match quality
+            const matchEl = document.getElementById('info-match');
+            if (spot.tempScore > 0.7) {
+                matchEl.textContent = 'Excellent';
+                matchEl.className = 'info-value excellent';
+            } else if (spot.tempScore > 0.4) {
+                matchEl.textContent = 'Good';
+                matchEl.className = 'info-value good';
+            } else if (spot.tempScore > 0) {
+                matchEl.textContent = 'Moderate';
+                matchEl.className = 'info-value moderate';
+            } else {
+                matchEl.textContent = 'Poor';
+                matchEl.className = 'info-value poor';
+            }
+
+            // Confidence
+            const confEl = document.getElementById('info-confidence');
+            const conf = Math.round(spot.score * 100);
+            confEl.textContent = `${conf}%`;
+            confEl.className = `info-value ${conf > 70 ? 'excellent' : conf > 50 ? 'good' : 'moderate'}`;
+
+            // Distance info (if launch point set)
+            const distRow = document.getElementById('info-distance-row');
+            const bearingRow = document.getElementById('info-bearing-row');
+            const travelRow = document.getElementById('info-travel-row');
+
+            if (launchPoint) {
+                const distance = calculateDistance(launchPoint.lat, launchPoint.lng, spot.lat, spot.lng);
+                const bearing = calculateBearing(launchPoint.lat, launchPoint.lng, spot.lat, spot.lng);
+                const compassDir = bearingToCompass(bearing);
+                const travelTime = estimateTravelTime(distance);
+
+                document.getElementById('info-distance').textContent = `${distance.toFixed(1)} nm`;
+                document.getElementById('info-bearing').textContent = `${Math.round(bearing)}° (${compassDir})`;
+                document.getElementById('info-travel').textContent = `${travelTime} @ 20kts`;
+
+                distRow.style.display = 'flex';
+                bearingRow.style.display = 'flex';
+                travelRow.style.display = 'flex';
+            } else {
+                distRow.style.display = 'none';
+                bearingRow.style.display = 'none';
+                travelRow.style.display = 'none';
+            }
+        }
+
+        function closeInfoPanel() {
+            document.getElementById('info-panel').classList.remove('visible');
+            // Also close explainer if open
+            document.getElementById('confidence-explainer').classList.remove('visible');
+        }
+
+        function toggleConfidenceExplainer(event) {
+            event.stopPropagation(); // Prevent closing the info panel
+            const explainer = document.getElementById('confidence-explainer');
+            explainer.classList.toggle('visible');
+        }
+
+        // ============================================
+        // UI EVENT HANDLERS
+        // ============================================
+
+        // Layer toggles
+        document.querySelectorAll('.layer-toggle').forEach(toggle => {
+            toggle.addEventListener('click', () => {
+                const layer = toggle.dataset.layer;
+                toggle.classList.toggle('active');
+                toggleLayer(layer);
+            });
+        });
+
+        // Opacity sliders
+        document.querySelectorAll('.opacity-slider').forEach(slider => {
+            slider.addEventListener('input', (e) => {
+                const layer = e.target.closest('.opacity-control').dataset.layer;
+                const value = e.target.value / 100;
+                setLayerOpacity(layer, value);
+                e.target.closest('.opacity-control').querySelector('.opacity-value').textContent = `${e.target.value}%`;
+            });
+        });
+
+        // Species selection
+        document.querySelectorAll('.species-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.species-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                currentSpecies = btn.dataset.species;
+                updateHotspots();
+                closeInfoPanel();
+            });
+        });
+
+        // Date picker
+        function updateDataDate() {
+            const dateInput = document.getElementById('data-date');
+            selectedDate = dateInput.value || null;
+            
+            // Recreate WMS layers with new date
+            Object.keys(wmsLayers).forEach(key => {
+                if (wmsLayers[key] && activeLayers[key]) {
+                    map.removeLayer(wmsLayers[key]);
+                }
+                wmsLayers[key] = createWMSLayer(key);
+                if (wmsLayers[key]) {
+                    wmsLayers[key].setOpacity(layerOpacities[key] || 0.7);
+                    if (activeLayers[key]) {
+                        wmsLayers[key].addTo(map);
+                    }
+                }
+            });
+        }
+
+        // Set default date to yesterday (data usually has 1-2 day lag)
+        const yesterday = new Date();
+        yesterday.setDate(yesterday.getDate() - 2);
+        document.getElementById('data-date').value = yesterday.toISOString().split('T')[0];
+
+        // Coordinate display
+        map.on('mousemove', (e) => {
+            const { lat, lng } = e.latlng;
+            const latDir = lat >= 0 ? 'N' : 'S';
+            const lngDir = lng >= 0 ? 'E' : 'W';
+            document.getElementById('coords').textContent = 
+                `${Math.abs(lat).toFixed(4)}°${latDir}, ${Math.abs(lng).toFixed(4)}°${lngDir}`;
+        });
+
+        // Close panel on map click
+        map.on('click', (e) => {
+            // Only close if not clicking a hotspot
+            if (!e.originalEvent.target.closest('.hotspot-marker')) {
+                closeInfoPanel();
+            }
+        });
+
+        // ============================================
+        // INITIALIZATION
+        // ============================================
+
+        // Show loading
+        document.getElementById('loading').classList.add('visible');
+
+        // Initialize everything
+        setTimeout(() => {
+            initializeLayers();
+            document.getElementById('loading').classList.remove('visible');
+        }, 500);
+
+        // Log data source info
+        console.log('🐟 Tom\'s Tuna Locator initialized');
+        console.log('📡 Data sources:', DATA_SOURCES);
+        console.log('🌡️ Using NOAA ERDDAP WMS - no API key required!');
+    </script>
+</body>
+</html>
