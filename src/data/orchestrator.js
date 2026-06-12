@@ -139,6 +139,9 @@ export async function fetchAllData(zones, date = null, onProgress = () => {}) {
 export function extractZoneData(zone, allData, dayIdx = 0, dateStr = null) {
   const region = zone.subRegion;
   const useNEATL = allData.neatl && neatlCovers(zone.lat, zone.lng);
+  // Whether the NEATL model genuinely has this forecast day (extraction
+  // clamps to its last day otherwise)
+  const neatlHasDay = useNEATL && dayIdx < (allData.neatl.byTime?.length || 0);
 
   let sst = null, sstGradient = null, sshAnomaly = null,
     salinity = null, currentSpeed = null, mld = null;
@@ -170,12 +173,20 @@ export function extractZoneData(zone, allData, dayIdx = 0, dateStr = null) {
   let windSpeedKnots = weather.windSpeedKnots ?? null;
   let waveHeight = weather.waveHeight ?? null;
   let pressureChange3h = weather.pressureChange3h ?? null;
+  let oceanForecastUsed = false;
   if (dayIdx > 0) {
     const fc = (weather.dailyForecast || []).find(d => d.date === dateStr)
       || (weather.dailyForecast || [])[dayIdx];
     windSpeedKnots = fc?.windMaxKnots ?? null;
     waveHeight = fc?.waveMax ?? null;
     pressureChange3h = null; // trend only meaningful for "now"
+
+    // For days the NEATL model doesn't reach, prefer the Copernicus-based
+    // forecast (via Open-Meteo) over holding day-0 observations static
+    if (!neatlHasDay && fc) {
+      if (fc.sst != null) { sst = fc.sst; oceanForecastUsed = true; }
+      if (fc.currentSpeed != null) { currentSpeed = fc.currentSpeed; oceanForecastUsed = true; }
+    }
   }
 
   const moon = dateStr ? calculateMoonPhase(dateStr) : allData.moon;
@@ -194,6 +205,10 @@ export function extractZoneData(zone, allData, dayIdx = 0, dateStr = null) {
     waveHeight,
     moonIllumination: moon?.illumination ?? null,
     month,
+    // True when this day's ocean state is genuinely current: day-0
+    // observations, a NEATL forecast day, or the Copernicus forecast —
+    // false only when day-0 data is being held static for a future day
+    oceanLive: dayIdx === 0 || neatlHasDay || oceanForecastUsed,
     // Raw weather/moon for display
     weather,
     moon,

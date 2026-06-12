@@ -28,7 +28,8 @@ const KMH_TO_KNOTS = 0.539957;
 export async function fetchWeatherForZones(zones) {
   if (!zones || zones.length === 0) return {};
 
-  const cacheKey = `weather_${zones.map(z => z.id).join('_')}`;
+  // v2: cache shape includes forecast SST/currents
+  const cacheKey = `weather_v2_${zones.map(z => z.id).join('_')}`;
   const cached = cache.get(cacheKey);
   if (cached) return cached;
 
@@ -42,10 +43,14 @@ export async function fetchWeatherForZones(zones) {
     const lons = batch.map(z => z.lng).join(',');
 
     try {
-      // Marine data (waves) — current + daily max
+      // Marine data — current waves + daily max + hourly forecast SST and
+      // currents (Open-Meteo re-serves the Copernicus global ocean model,
+      // giving free multi-day ocean forecasts where NEATL doesn't reach)
       const marineUrl = `${EXTERNAL_APIS.openMeteoMarine}?latitude=${lats}&longitude=${lons}` +
         `&current=wave_height,wave_period,wave_direction,swell_wave_height` +
-        `&daily=wave_height_max&forecast_days=${FORECAST_DAYS}&timezone=UTC`;
+        `&daily=wave_height_max` +
+        `&hourly=sea_surface_temperature,ocean_current_velocity` +
+        `&forecast_days=${FORECAST_DAYS}&timezone=UTC`;
       const marineData = await fetchJSON(marineUrl);
 
       // Weather data (wind, pressure) — current + hourly pressure + daily max wind
@@ -70,15 +75,25 @@ export async function fetchWeatherForZones(zones) {
           pressureChange3h = hourly[3] - hourly[0];
         }
 
-        // Daily forecast — aligned arrays of date / wind / gusts / waves
+        // Daily forecast — aligned arrays of date / wind / gusts / waves,
+        // plus ocean model SST and current speed sampled at noon UTC
         const wDaily = weather?.daily || {};
         const mDaily = marine?.daily || {};
-        const dailyForecast = (wDaily.time || []).map((dateStr, d) => ({
-          date: dateStr,
-          windMaxKnots: wDaily.wind_speed_10m_max?.[d] != null ? wDaily.wind_speed_10m_max[d] * KMH_TO_KNOTS : null,
-          gustMaxKnots: wDaily.wind_gusts_10m_max?.[d] != null ? wDaily.wind_gusts_10m_max[d] * KMH_TO_KNOTS : null,
-          waveMax: mDaily.wave_height_max?.[d] ?? null,
-        }));
+        const mHourly = marine?.hourly || {};
+        const noonIdx = (dateStr) => (mHourly.time || []).indexOf(`${dateStr}T12:00`);
+        const dailyForecast = (wDaily.time || []).map((dateStr, d) => {
+          const h = noonIdx(dateStr);
+          const sst = h >= 0 ? mHourly.sea_surface_temperature?.[h] ?? null : null;
+          const curKmh = h >= 0 ? mHourly.ocean_current_velocity?.[h] ?? null : null;
+          return {
+            date: dateStr,
+            windMaxKnots: wDaily.wind_speed_10m_max?.[d] != null ? wDaily.wind_speed_10m_max[d] * KMH_TO_KNOTS : null,
+            gustMaxKnots: wDaily.wind_gusts_10m_max?.[d] != null ? wDaily.wind_gusts_10m_max[d] * KMH_TO_KNOTS : null,
+            waveMax: mDaily.wave_height_max?.[d] ?? null,
+            sst,
+            currentSpeed: curKmh != null ? curKmh / 3.6 : null, // km/h -> m/s
+          };
+        });
 
         results[zone.id] = {
           waveHeight: mc.wave_height ?? null,

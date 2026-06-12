@@ -33,7 +33,6 @@ export function planDays(zones, allData, speciesPrefs, launchPoint = null) {
   if (!anyWeather) return [];
 
   const dates = anyWeather.dailyForecast.slice(0, PLANNER_DAYS).map(d => d.date);
-  const oceanDays = allData.neatl?.byTime?.length || 1;
 
   return dates.map((dateStr, dayIdx) => {
     const scored = scoreAllZones(zones, allData, speciesPrefs, dayIdx, dateStr);
@@ -73,7 +72,7 @@ export function planDays(zones, allData, speciesPrefs, launchPoint = null) {
       combined: best.combined,
       windMaxKnots: best.windMaxKnots,
       waveMax: best.waveMax,
-      oceanLive: dayIdx < oceanDays,
+      oceanLive: best.item.rawData?.oceanLive ?? dayIdx === 0,
     };
   }).filter(Boolean);
 }
