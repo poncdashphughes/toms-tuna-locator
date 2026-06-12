@@ -12,13 +12,18 @@
         <aside class="sidebar" id="sidebar">
             <div class="logo">
                 <h1><span>🐟</span> Tom's Tuna Locator</h1>
-                <p>Live Oceanographic Data &bull; Atlantic Waters</p>
+                <p>Live Ocean Data &amp; Forecast &bull; Irish &amp; Atlantic Waters</p>
             </div>
 
             <!-- Launch Point -->
             <div class="section">
                 <div class="section-title">Launch Point</div>
                 <div class="launch-point-selector">
+                    <select id="region-select" class="launch-select" style="margin-bottom: 8px;">
+                        <option value="eu" selected>Ireland &amp; Europe</option>
+                        <option value="us">US Atlantic</option>
+                        <option value="all">All Atlantic</option>
+                    </select>
                     <select id="launch-preset" class="launch-select">
                         <option value="">-- Select a port --</option>
                     </select>
@@ -38,6 +43,13 @@
                         </div>
                     </div>
                 </div>
+            </div>
+
+            <!-- Trip Planner -->
+            <div class="section" id="planner-section" style="display: none;">
+                <div class="section-title">Days Ahead &mdash; When To Go</div>
+                <div class="planner-list" id="planner-list"></div>
+                <p class="planner-note">Habitat score &times; forecast sea state at the best zone each day. * = beyond ocean model horizon. Always check official forecasts before heading out.</p>
             </div>
 
             <!-- Recommendations -->
@@ -100,7 +112,7 @@
                         <button id="apply-date-btn">Apply</button>
                     </div>
                     <p style="font-size: 0.7rem; color: #64748b; margin-top: 8px;">
-                        Leave blank for latest available data
+                        Blank = latest. Irish waters support up to 2 days ahead (forecast model).
                     </p>
                 </div>
             </div>
@@ -110,23 +122,9 @@
                 <div class="section-title">Data Sources</div>
                 <div class="data-status" id="data-status-container"></div>
                 <p style="font-size: 0.65rem; color: #475569; margin-top: 10px; line-height: 1.4;">
-                    Data provided free by NOAA/NASA.<br>
-                    Updated daily. No API key required.
+                    Data provided free by NOAA, NASA, the Irish Marine Institute,
+                    EMODnet and Open-Meteo. No API key required.
                 </p>
-            </div>
-
-            <!-- CMEMS Settings (optional) -->
-            <div class="section" id="cmems-section">
-                <div class="section-title">CMEMS (Optional)</div>
-                <p style="font-size: 0.7rem; color: #94a3b8; margin-bottom: 8px;">
-                    Add sea surface height / eddy data from Copernicus Marine Service.
-                    <a href="https://marine.copernicus.eu" target="_blank" style="color: #3b82f6;">Free account</a>
-                </p>
-                <div class="coord-inputs" style="flex-direction: column;">
-                    <input type="text" id="cmems-username" placeholder="Username" style="width: 100%; padding: 8px; background: rgba(30,41,59,0.8); border: 1px solid rgba(59,130,246,0.2); border-radius: 6px; color: #e2e8f0; font-size: 0.8rem;">
-                    <input type="password" id="cmems-password" placeholder="Password" style="width: 100%; padding: 8px; background: rgba(30,41,59,0.8); border: 1px solid rgba(59,130,246,0.2); border-radius: 6px; color: #e2e8f0; font-size: 0.8rem; margin-top: 6px;">
-                    <button id="cmems-save-btn" class="set-btn" style="margin-top: 6px; width: 100%;">Save &amp; Enable SSH Layer</button>
-                </div>
             </div>
 
             <!-- Third-Party Reports -->

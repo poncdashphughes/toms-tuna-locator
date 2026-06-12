@@ -1,28 +1,59 @@
 // Data orchestrator — coordinates all fetches, manages progress, bridges to scoring
+//
+// Source strategy per zone:
+//  - Zones inside the Marine Institute NEATL model (Irish/Celtic waters):
+//    SST, fronts, SSH anomaly, salinity, currents and MLD from one NEATL
+//    fetch — which also carries the multi-day forecast for the planner.
+//  - Zones outside NEATL (US Atlantic, southern Biscay): SST/fronts from
+//    NASA MUR via JSONP; no currents/SSH/MLD available.
+//  - Chlorophyll (gap-filled DINEOF), weather (Open-Meteo) and moon
+//    (computed locally) apply everywhere.
 
 import { fetchSSTGrid, fetchChlorophyllGrid, computeSSTFronts, extractValueAtPoint, extractGradientAtPoint } from './erddap.js';
-import { fetchHYCOMData, extractHYCOMAtPoint } from './hycom.js';
+import { fetchNEATL, extractNEATLAtPoint, neatlCovers } from './neatl.js';
 import { fetchWeatherForZones } from './weather.js';
-import { fetchMoonPhase } from './moon.js';
+import { calculateMoonPhase } from './moon.js';
 import { getActiveRegions } from '@/config/zones.js';
-import { state, updateState, emit } from '@/state.js';
+import { emit } from '@/state.js';
 
-// Fetch all data for the given zones and run scoring
+// Fetch all data for the given zones
 export async function fetchAllData(zones, date = null, onProgress = () => {}) {
-  const regions = getActiveRegions(zones);
   const results = {
     sst: {},
     sstFronts: {},
     chloro: {},
-    hycom: {},
+    neatl: null,
     weather: {},
-    moon: null,
+    moon: calculateMoonPhase(date),
   };
 
-  const tasks = [];
+  onProgress('moon', 'all', 'done');
+  emit('dataSourceStatus', { source: 'moon', status: 'ready' });
 
-  // SST grids (per region)
-  for (const region of regions) {
+  const tasks = [];
+  const regions = getActiveRegions(zones);
+  // MUR SST only needed for regions with zones the NEATL model doesn't cover
+  const murRegions = getActiveRegions(zones.filter(z => !neatlCovers(z.lat, z.lng)));
+
+  // NEATL (single fetch for all covered zones, includes forecast days)
+  if (zones.some(z => neatlCovers(z.lat, z.lng))) {
+    tasks.push(
+      fetchNEATL(zones, date)
+        .then(data => {
+          results.neatl = data;
+          onProgress('neatl', 'all', 'done');
+          emit('dataSourceStatus', { source: 'neatl', status: 'ready' });
+        })
+        .catch(err => {
+          console.warn('NEATL fetch failed:', err.message);
+          onProgress('neatl', 'all', 'error');
+          emit('dataSourceStatus', { source: 'neatl', status: 'error' });
+        })
+    );
+  }
+
+  // SST grids (per region, NASA MUR via JSONP)
+  for (const region of murRegions) {
     tasks.push(
       fetchSSTGrid(region, date)
         .then(grid => {
@@ -37,6 +68,11 @@ export async function fetchAllData(zones, date = null, onProgress = () => {}) {
           emit('dataSourceStatus', { source: 'sst', status: 'error', error: err.message });
         })
     );
+  }
+  if (murRegions.length === 0) {
+    // NEATL supplies SST for every active zone
+    onProgress('sst', 'all', 'done');
+    emit('dataSourceStatus', { source: 'sst', status: 'ready' });
   }
 
   // Chlorophyll grids (per region)
@@ -56,25 +92,6 @@ export async function fetchAllData(zones, date = null, onProgress = () => {}) {
     );
   }
 
-  // HYCOM data (per region) — stagger slightly to be respectful
-  for (const region of regions) {
-    tasks.push(
-      new Promise(r => setTimeout(r, 100)).then(() =>
-        fetchHYCOMData(region, date)
-          .then(data => {
-            results.hycom[region] = data;
-            onProgress('hycom', region, 'done');
-            emit('dataSourceStatus', { source: 'hycom', status: 'ready' });
-          })
-          .catch(err => {
-            console.warn(`HYCOM fetch failed for ${region}:`, err.message);
-            onProgress('hycom', region, 'error');
-            emit('dataSourceStatus', { source: 'hycom', status: 'error' });
-          })
-      )
-    );
-  }
-
   // Weather data (all zones at once)
   tasks.push(
     fetchWeatherForZones(zones)
@@ -90,65 +107,69 @@ export async function fetchAllData(zones, date = null, onProgress = () => {}) {
       })
   );
 
-  // Moon phase
-  tasks.push(
-    fetchMoonPhase(date)
-      .then(data => {
-        results.moon = data;
-        onProgress('moon', 'all', 'done');
-        emit('dataSourceStatus', { source: 'moon', status: 'ready' });
-      })
-      .catch(err => {
-        console.warn('Moon fetch failed:', err.message);
-        onProgress('moon', 'all', 'error');
-      })
-  );
-
   // Wait for all (allSettled so one failure doesn't block others)
   await Promise.allSettled(tasks);
 
   return results;
 }
 
-// Extract all data values for a single zone from the fetched results
-export function extractZoneData(zone, allData) {
+// Extract all data values for a single zone from the fetched results.
+// dayIdx selects a NEATL forecast day (0 = selected/current day); dateStr is
+// the date that day represents, for month/moon context.
+export function extractZoneData(zone, allData, dayIdx = 0, dateStr = null) {
   const region = zone.subRegion;
+  const useNEATL = allData.neatl && neatlCovers(zone.lat, zone.lng);
 
-  // SST
-  const sstGrid = allData.sst[region];
-  const sst = sstGrid ? extractValueAtPoint(sstGrid, zone.lat, zone.lng) : null;
+  let sst = null, sstGradient = null, sshAnomaly = null,
+    salinity = null, currentSpeed = null, mld = null;
 
-  // SST front (gradient)
-  const frontGrid = allData.sstFronts[region];
-  const sstGradient = frontGrid ? extractGradientAtPoint(frontGrid, zone.lat, zone.lng) : null;
+  if (useNEATL) {
+    ({ sst, sstGradient, sshAnomaly, salinity, currentSpeed, mld } =
+      extractNEATLAtPoint(allData.neatl, dayIdx, zone.lat, zone.lng));
+  }
+
+  // MUR fallback for zones NEATL doesn't cover (or if NEATL failed)
+  if (sst === null) {
+    const sstGrid = allData.sst[region];
+    sst = sstGrid ? extractValueAtPoint(sstGrid, zone.lat, zone.lng) : null;
+    const frontGrid = allData.sstFronts[region];
+    sstGradient = frontGrid ? extractGradientAtPoint(frontGrid, zone.lat, zone.lng) : null;
+  }
 
   // Chlorophyll
   const chloroGrid = allData.chloro[region];
   const chlorophyll = chloroGrid ? extractValueAtPoint(chloroGrid, zone.lat, zone.lng) : null;
 
-  // HYCOM
-  const hycomData = allData.hycom[region];
-  const hycom = hycomData ? extractHYCOMAtPoint(hycomData, zone.lat, zone.lng) : { currentSpeed: null, salinity: null };
-
-  // Weather
+  // Weather — current conditions for day 0, daily forecast for later days
   const weather = allData.weather[zone.id] || {};
+  let windSpeedKnots = weather.windSpeedKnots ?? null;
+  let waveHeight = weather.waveHeight ?? null;
+  let pressureChange3h = weather.pressureChange3h ?? null;
+  if (dayIdx > 0) {
+    const fc = (weather.dailyForecast || []).find(d => d.date === dateStr)
+      || (weather.dailyForecast || [])[dayIdx];
+    windSpeedKnots = fc?.windMaxKnots ?? null;
+    waveHeight = fc?.waveMax ?? null;
+    pressureChange3h = null; // trend only meaningful for "now"
+  }
 
-  // Moon
-  const moon = allData.moon;
+  const moon = dateStr ? calculateMoonPhase(dateStr) : allData.moon;
+  const month = (dateStr ? new Date(`${dateStr}T12:00:00Z`) : new Date()).getUTCMonth() + 1;
 
   return {
     sst,
     sstGradient,
+    sshAnomaly,
     chlorophyll,
-    currentSpeed: hycom.currentSpeed,
-    salinity: hycom.salinity,
-    mld: null, // MLD would require depth-profile query — future enhancement
-    windSpeedKnots: weather.windSpeedKnots ?? null,
-    pressureChange3h: weather.pressureChange3h ?? null,
-    waveHeight: weather.waveHeight ?? null,
+    currentSpeed,
+    salinity,
+    mld,
+    windSpeedKnots,
+    pressureChange3h,
+    waveHeight,
     moonIllumination: moon?.illumination ?? null,
-    month: new Date().getMonth() + 1,
-    // Raw weather for display
+    month,
+    // Raw weather/moon for display
     weather,
     moon,
   };

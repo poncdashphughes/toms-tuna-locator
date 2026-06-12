@@ -247,3 +247,55 @@
     transition: all 0.2s ease;
 }
 .info-help-btn:hover { background: rgba(59, 130, 246, 0.5); color: var(--text-primary); }
+
+/* ============================================
+   TRIP PLANNER
+   ============================================ */
+
+.planner-day {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 10px 14px;
+    background: var(--bg-card);
+    border-radius: 10px;
+    margin-bottom: 8px;
+    cursor: pointer;
+    border: 1px solid transparent;
+    border-left: 3px solid #475569;
+    transition: all 0.2s ease;
+}
+.planner-day:hover { background: var(--bg-card-hover); border-color: var(--border-strong); }
+.planner-day.gate-go { border-left-color: #10b981; }
+.planner-day.gate-caution { border-left-color: #f59e0b; }
+.planner-day.gate-nogo { border-left-color: #ef4444; opacity: 0.65; }
+.planner-day.best-day { background: rgba(16, 185, 129, 0.1); border-color: rgba(16, 185, 129, 0.3); }
+
+.planner-day-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+.planner-day-label { font-size: 0.85rem; font-weight: 600; }
+.planner-gate {
+    font-size: 0.65rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    padding: 2px 8px;
+    border-radius: 10px;
+    background: rgba(71, 85, 105, 0.4);
+    color: #cbd5e1;
+}
+.gate-go .planner-gate { background: rgba(16, 185, 129, 0.2); color: #34d399; }
+.gate-caution .planner-gate { background: rgba(245, 158, 11, 0.2); color: #fbbf24; }
+.gate-nogo .planner-gate { background: rgba(239, 68, 68, 0.2); color: #f87171; }
+
+.planner-zone { font-size: 0.8rem; color: #93c5fd; }
+.planner-metrics {
+    display: flex;
+    gap: 14px;
+    font-size: 0.75rem;
+    color: var(--text-muted);
+}
+.planner-note { font-size: 0.65rem; color: #64748b; margin-top: 6px; line-height: 1.4; }
+.planner-empty { font-size: 0.75rem; color: var(--text-muted); }

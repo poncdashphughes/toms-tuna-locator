@@ -5,7 +5,7 @@ export const DEFAULT_WEIGHTS = {
   sstMatch:          0.20,
   sstFrontProximity: 0.15,
   chlorophyllMatch:  0.15,
-  sshAnomaly:        0.10,  // 0 if CMEMS unavailable
+  sshAnomaly:        0.10,  // 0 outside NEATL model coverage
 
   // Tier 2 (Important) — 25% total
   currentSpeed:      0.07,
@@ -21,10 +21,11 @@ export const DEFAULT_WEIGHTS = {
   seasonalPhase:     0.03,
 };
 
-// When CMEMS is unavailable, redistribute SSH weight to Tier 1 factors
-export function getEffectiveWeights(hasCMEMS) {
+// When SSH data is unavailable (outside NEATL coverage), redistribute its
+// weight to the other Tier 1 factors
+export function getEffectiveWeights(hasSSH) {
   const w = { ...DEFAULT_WEIGHTS };
-  if (!hasCMEMS) {
+  if (!hasSSH) {
     w.sstMatch += 0.04;
     w.sstFrontProximity += 0.03;
     w.chlorophyllMatch += 0.03;

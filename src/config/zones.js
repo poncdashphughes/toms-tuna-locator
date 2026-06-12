@@ -66,9 +66,14 @@ export function getActiveRegions(zones) {
   return [...new Set(zones.map(z => z.subRegion))];
 }
 
-// Filter zones by region (US vs EU) based on launch point
-export function filterZonesByLaunch(launchPoint) {
-  if (!launchPoint) return PRODUCTIVE_ZONES;
-  const isUS = launchPoint.lng < -30;
-  return PRODUCTIVE_ZONES.filter(z => isUS ? z.region === 'us' : z.region === 'eu');
+// Filter zones by launch point if set, otherwise by the selected region.
+// Defaults to EU (Irish/European waters) — loading all six Atlantic regions
+// without a launch point was slow and rarely what Tom wants.
+export function filterZones(launchPoint, region = 'eu') {
+  if (launchPoint) {
+    const isUS = launchPoint.lng < -30;
+    return PRODUCTIVE_ZONES.filter(z => isUS ? z.region === 'us' : z.region === 'eu');
+  }
+  if (region === 'all') return PRODUCTIVE_ZONES;
+  return PRODUCTIVE_ZONES.filter(z => z.region === region);
 }

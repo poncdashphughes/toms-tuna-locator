@@ -12,12 +12,12 @@ import { updateHotspotMarkers, toggleHotspotLayer, setLaunchMarker, clearLaunchM
 import { calculateDistance, calculateBearing, bearingToCompass, estimateTravelTime, drawRoute, clearRoutes } from './map/routes.js';
 import { initCoordinateDisplay } from './map/controls.js';
 import { SPECIES_PREFS } from './config/species.js';
-import { PRODUCTIVE_ZONES, filterZonesByLaunch } from './config/zones.js';
+import { filterZones } from './config/zones.js';
 import { PORTS } from './config/ports.js';
 import { state, subscribe, emit, updateState } from './state.js';
 import { fetchAllData } from './data/orchestrator.js';
 import { scoreAllZones } from './scoring/engine.js';
-import { hasCMEMS } from './data/cmems.js';
+import { planDays, renderPlanner } from './planner.js';
 import L from 'leaflet';
 
 // ============================================
@@ -44,14 +44,14 @@ console.log('🐟 Tom\'s Tuna Locator v2 initialized');
 // ============================================
 
 async function runDataFetchAndScore(map) {
-  const zones = filterZonesByLaunch(state.launchPoint);
+  const zones = filterZones(state.launchPoint, state.region);
   const speciesPrefs = SPECIES_PREFS[state.species];
 
   updateLoadingSteps([
     { key: 'sst', label: 'Sea Surface Temperature', status: 'active' },
-    { key: 'chloro', label: 'Chlorophyll-a', status: 'pending' },
-    { key: 'hycom', label: 'Ocean Currents', status: 'pending' },
-    { key: 'weather', label: 'Wind & Waves', status: 'pending' },
+    { key: 'chloro', label: 'Chlorophyll-a (gap-filled)', status: 'pending' },
+    { key: 'neatl', label: 'Ocean Model (currents, eddies, MLD)', status: 'pending' },
+    { key: 'weather', label: 'Wind & Waves (7-day)', status: 'pending' },
     { key: 'moon', label: 'Moon Phase', status: 'pending' },
   ]);
 
@@ -62,7 +62,7 @@ async function runDataFetchAndScore(map) {
   });
 
   // Score all zones with real data
-  const scored = scoreAllZones(zones, allData, speciesPrefs, hasCMEMS(state));
+  const scored = scoreAllZones(zones, allData, speciesPrefs, 0, state.date);
   updateState('scoredZones', scored);
   updateState('rawData', allData);
 
@@ -78,7 +78,39 @@ async function runDataFetchAndScore(map) {
   updateConditionsPanel(scored);
   updateWeatherPanel(scored);
 
+  // Trip planner — only meaningful planning forward from today
+  updatePlanner(zones, allData, speciesPrefs);
+
   showLoading(false);
+}
+
+// ============================================
+// UI: TRIP PLANNER
+// ============================================
+
+function updatePlanner(zones, allData, speciesPrefs) {
+  const section = document.getElementById('planner-section');
+  const list = document.getElementById('planner-list');
+
+  // A selected past date makes "days ahead" misleading — hide the planner
+  const isPast = state.date && new Date(`${state.date}T12:00:00Z`) < new Date(new Date().toISOString().split('T')[0] + 'T00:00:00Z');
+  if (isPast) {
+    section.style.display = 'none';
+    return;
+  }
+
+  const plan = planDays(zones, allData, speciesPrefs, state.launchPoint);
+  if (plan.length === 0) {
+    section.style.display = 'none';
+    return;
+  }
+
+  section.style.display = 'block';
+  renderPlanner(list, plan, (day) => {
+    map.setView([day.bestZone.lat, day.bestZone.lng], 7);
+    const item = state.scoredZones.find(s => s.zone.id === day.bestZone.id);
+    if (item) showInfoPanel(item, state.scoredZones.indexOf(item));
+  });
 }
 
 // ============================================
@@ -141,8 +173,8 @@ function populateLayerToggles() {
   const container = document.getElementById('layers-container');
   const layers = [
     { key: 'sst', icon: 'sst', name: 'Sea Surface Temperature', desc: 'NASA JPL MUR SST &bull; 1km resolution', emoji: '🌡️' },
-    { key: 'chlorophyll', icon: 'chlorophyll', name: 'Chlorophyll-a', desc: 'NOAA VIIRS &bull; Phytoplankton density', emoji: '🌿' },
-    { key: 'bathymetry', icon: 'bathymetry', name: 'Bathymetry', desc: 'SRTM30+ &bull; Seafloor topography', emoji: '🌊' },
+    { key: 'chlorophyll', icon: 'chlorophyll', name: 'Chlorophyll-a', desc: 'NOAA DINEOF &bull; Gap-filled, cloud-free', emoji: '🌿' },
+    { key: 'bathymetry', icon: 'bathymetry', name: 'Bathymetry', desc: 'EMODnet &bull; Seafloor topography', emoji: '🌊' },
     { key: 'hotspots', icon: 'hotspots', name: 'Predicted Hotspots', desc: 'Real-data scored fishing zones', emoji: '🎯' },
   ];
 
@@ -208,12 +240,12 @@ function populateLayerToggles() {
 function initDataStatusPanel() {
   const container = document.getElementById('data-status-container');
   const sources = [
-    { key: 'sst', label: 'SST: NOAA ERDDAP' },
-    { key: 'chlorophyll', label: 'Chlorophyll: NOAA VIIRS' },
-    { key: 'hycom', label: 'Currents: HYCOM' },
+    { key: 'sst', label: 'SST: NASA MUR / MI model' },
+    { key: 'chlorophyll', label: 'Chlorophyll: NOAA DINEOF' },
+    { key: 'neatl', label: 'Ocean model: Marine Institute' },
     { key: 'weather', label: 'Weather: Open-Meteo' },
-    { key: 'moon', label: 'Moon: USNO' },
-    { key: 'bathymetry', label: 'Bathymetry: SRTM30+' },
+    { key: 'moon', label: 'Moon: computed locally' },
+    { key: 'bathymetry', label: 'Bathymetry: EMODnet' },
   ];
 
   container.innerHTML = sources.map(s =>
@@ -290,6 +322,8 @@ function showInfoPanel(item, rank) {
     <div class="info-row"><span class="info-label">Chlorophyll</span><span class="info-value">${data.chlorophyll != null ? data.chlorophyll.toFixed(2) + ' mg/m³' : 'N/A'}</span></div>
     <div class="info-row"><span class="info-label">Current Speed</span><span class="info-value">${data.currentSpeed != null ? data.currentSpeed.toFixed(2) + ' m/s' : 'N/A'}</span></div>
     <div class="info-row"><span class="info-label">Salinity</span><span class="info-value">${data.salinity != null ? data.salinity.toFixed(1) + ' PSU' : 'N/A'}</span></div>
+    <div class="info-row"><span class="info-label">SSH Anomaly</span><span class="info-value">${data.sshAnomaly != null ? (data.sshAnomaly >= 0 ? '+' : '') + (data.sshAnomaly * 100).toFixed(0) + ' cm' : 'N/A'}</span></div>
+    <div class="info-row"><span class="info-label">Mixed Layer</span><span class="info-value">${data.mld != null ? data.mld.toFixed(0) + ' m' : 'N/A'}</span></div>
     <div class="info-row"><span class="info-label">SST Front</span><span class="info-value">${data.sstGradient != null ? (data.sstGradient > 0.05 ? 'Yes (' + data.sstGradient.toFixed(3) + ' C/km)' : 'Weak') : 'N/A'}</span></div>
     <div class="info-row"><span class="info-label">Depth Zone</span><span class="info-value">${item.zone.depth}</span></div>
     <div class="info-row"><span class="info-label">Structure</span><span class="info-value" style="text-transform: capitalize;">${item.zone.structureType}</span></div>
@@ -587,11 +621,21 @@ function initEventHandlers(map) {
     }
   });
 
-  // Date picker
+  // Region selector (used when no launch point is set)
+  document.getElementById('region-select').addEventListener('change', (e) => {
+    updateState('region', e.target.value);
+    if (e.target.value === 'us') map.setView([36.5, -73.0], 5);
+    else map.setView([52.8, -11.0], 6);
+    showLoading(true);
+    runDataFetchAndScore(map);
+  });
+
+  // Date picker — blank means "latest"; the Irish ocean model allows up to
+  // 2 days ahead, so cap the picker there
   const dateInput = document.getElementById('data-date');
-  const yesterday = new Date();
-  yesterday.setDate(yesterday.getDate() - 2);
-  dateInput.value = yesterday.toISOString().split('T')[0];
+  const maxDate = new Date();
+  maxDate.setDate(maxDate.getDate() + 2);
+  dateInput.max = maxDate.toISOString().split('T')[0];
 
   document.getElementById('apply-date-btn').addEventListener('click', () => {
     state.date = dateInput.value || null;
@@ -609,19 +653,6 @@ function initEventHandlers(map) {
   // Close panel on map click
   map.on('click', () => {
     document.getElementById('info-panel').classList.remove('visible');
-  });
-
-  // CMEMS save button
-  document.getElementById('cmems-save-btn')?.addEventListener('click', () => {
-    const user = document.getElementById('cmems-username').value.trim();
-    const pass = document.getElementById('cmems-password').value.trim();
-    if (user && pass) {
-      state.cmemsCredentials = { username: user, password: pass };
-      try { localStorage.setItem('cmems_creds', JSON.stringify({ username: user })); } catch {}
-      // Re-run scoring with CMEMS enabled
-      showLoading(true);
-      runDataFetchAndScore(map);
-    }
   });
 }
 

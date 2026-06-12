@@ -6,8 +6,9 @@ let map = null;
 
 export function initMap() {
   map = L.map('map', {
-    center: [40.0, -40.0],
-    zoom: 4,
+    // Ireland-first: open on Tom's waters
+    center: [52.8, -11.0],
+    zoom: 6,
     minZoom: 3,
     maxZoom: 10,
   });

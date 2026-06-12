@@ -1,33 +1,46 @@
 // ERDDAP data fetching — SST, Chlorophyll grids + SST front detection (Sobel)
+//
+// NOAA servers are fetched via JSONP (no CORS headers). Grid parsing is
+// shared with the Marine Institute NEATL module.
 
-import { ERDDAP_BASE, DATASETS } from '@/config/datasources.js';
+import { DATASETS } from '@/config/datasources.js';
 import { REGION_BOUNDS } from '@/config/zones.js';
 import { cache } from './cache.js';
+import { fetchJSONP } from './jsonp.js';
 
-const FETCH_TIMEOUT = 15000; // 15 seconds
-
-// Build griddap URL for a bounding box
-function buildGridUrl(datasetId, variable, bounds, stride, date = null) {
+// Build griddap URL for a bounding box.
+// Handles datasets with a length-1 altitude dimension and descending
+// latitude axes (constraints must follow axis direction).
+function buildGridUrl(ds, bounds, date = null) {
   const timeConstraint = date ? `[(${date}T12:00:00Z)]` : '[(last)]';
-  const latConstraint = `[(${bounds.latMin}):${stride}:(${bounds.latMax})]`;
-  const lonConstraint = `[(${bounds.lonMin}):${stride}:(${bounds.lonMax})]`;
-  return `${ERDDAP_BASE}/griddap/${datasetId}.json?${variable}${timeConstraint}${latConstraint}${lonConstraint}`;
+  const altConstraint = ds.hasAltitude ? '[(0.0)]' : '';
+  const stride = ds.queryStride > 1 ? `:${ds.queryStride}` : '';
+  const latConstraint = ds.latDescending
+    ? `[(${bounds.latMax})${stride}:(${bounds.latMin})]`
+    : `[(${bounds.latMin})${stride}:(${bounds.latMax})]`;
+  const lonConstraint = `[(${bounds.lonMin})${stride}:(${bounds.lonMax})]`;
+  return `${ds.base}/griddap/${ds.id}.json?${ds.variable}${timeConstraint}${altConstraint}${latConstraint}${lonConstraint}`;
 }
 
-// Parse ERDDAP JSON response into structured grid
-function parseGrid(json, variable) {
+// Parse ERDDAP JSON response into structured grid(s).
+// `variables` may be a single name or an array; returns a single grid or a
+// map of variable -> grid. Rows are bucketed by unique lat/lon so axis
+// direction and extra dimensions (time, altitude) don't matter.
+export function parseGrid(json, variables) {
+  const single = typeof variables === 'string';
+  const varList = single ? [variables] : variables;
+
   const table = json.table;
   const colNames = table.columnNames;
   const latIdx = colNames.indexOf('latitude');
   const lonIdx = colNames.indexOf('longitude');
-  const valIdx = colNames.indexOf(variable);
+  const valIdxs = varList.map(v => colNames.indexOf(v));
 
-  if (latIdx < 0 || lonIdx < 0 || valIdx < 0) return null;
+  if (latIdx < 0 || lonIdx < 0 || valIdxs.some(i => i < 0)) return null;
 
   const rows = table.rows;
   if (rows.length === 0) return null;
 
-  // Extract unique lats and lons
   const latSet = new Set();
   const lonSet = new Set();
   rows.forEach(r => {
@@ -39,50 +52,38 @@ function parseGrid(json, variable) {
   const lons = [...lonSet].sort((a, b) => a - b);
   const nRows = lats.length;
   const nCols = lons.length;
-
   if (nRows === 0 || nCols === 0) return null;
 
-  // Build 2D grid
-  const data = Array.from({ length: nRows }, () => new Array(nCols).fill(null));
   const latMap = new Map(lats.map((v, i) => [v, i]));
   const lonMap = new Map(lons.map((v, i) => [v, i]));
+  const latStep = nRows > 1 ? lats[1] - lats[0] : 0.1;
+  const lonStep = nCols > 1 ? lons[1] - lons[0] : 0.1;
+
+  const makeGrid = () => ({
+    data: Array.from({ length: nRows }, () => new Array(nCols).fill(null)),
+    lats, lons, nRows, nCols,
+    latMin: lats[0], latMax: lats[nRows - 1],
+    lonMin: lons[0], lonMax: lons[nCols - 1],
+    latStep, lonStep,
+  });
+
+  const grids = varList.map(makeGrid);
 
   rows.forEach(r => {
     const li = latMap.get(r[latIdx]);
     const lo = lonMap.get(r[lonIdx]);
-    if (li !== undefined && lo !== undefined) {
-      const val = r[valIdx];
-      data[li][lo] = val != null && !isNaN(val) ? val : null;
-    }
+    if (li === undefined || lo === undefined) return;
+    valIdxs.forEach((vi, g) => {
+      const val = r[vi];
+      grids[g].data[li][lo] = val != null && !isNaN(val) ? val : null;
+    });
   });
 
-  const latStep = nRows > 1 ? lats[1] - lats[0] : 0.1;
-  const lonStep = nCols > 1 ? lons[1] - lons[0] : 0.1;
-
-  return {
-    data, lats, lons, nRows, nCols,
-    latMin: lats[0], latMax: lats[nRows - 1],
-    lonMin: lons[0], lonMax: lons[nCols - 1],
-    latStep, lonStep,
-  };
+  if (single) return grids[0];
+  return Object.fromEntries(varList.map((v, i) => [v, grids[i]]));
 }
 
-// Fetch with timeout
-async function fetchWithTimeout(url, timeout = FETCH_TIMEOUT) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeout);
-  try {
-    const resp = await fetch(url, { signal: controller.signal });
-    clearTimeout(timer);
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-    return await resp.json();
-  } catch (err) {
-    clearTimeout(timer);
-    throw err;
-  }
-}
-
-// Fetch SST grid for a region
+// Fetch SST grid for a region (NASA MUR via JSONP)
 export async function fetchSSTGrid(regionKey, date = null) {
   const cacheKey = `sst_${regionKey}_${date || 'latest'}`;
   const cached = cache.get(cacheKey);
@@ -92,8 +93,8 @@ export async function fetchSSTGrid(regionKey, date = null) {
   const bounds = REGION_BOUNDS[regionKey];
   if (!bounds) throw new Error(`Unknown region: ${regionKey}`);
 
-  const url = buildGridUrl(ds.id, ds.variable, bounds, ds.queryStride, date);
-  const json = await fetchWithTimeout(url);
+  const url = buildGridUrl(ds, bounds, date);
+  const json = await fetchJSONP(url);
   const grid = parseGrid(json, ds.variable);
   if (!grid) throw new Error(`No SST data for ${regionKey}`);
 
@@ -101,7 +102,9 @@ export async function fetchSSTGrid(regionKey, date = null) {
   return grid;
 }
 
-// Fetch chlorophyll grid for a region
+// Fetch chlorophyll grid for a region (gap-filled DINEOF via JSONP).
+// The DINEOF product lags a few days, so "latest" uses [(last)] and a
+// chosen date falls back to [(last)] if the exact day isn't published yet.
 export async function fetchChlorophyllGrid(regionKey, date = null) {
   const cacheKey = `chloro_${regionKey}_${date || 'latest'}`;
   const cached = cache.get(cacheKey);
@@ -111,8 +114,13 @@ export async function fetchChlorophyllGrid(regionKey, date = null) {
   const bounds = REGION_BOUNDS[regionKey];
   if (!bounds) throw new Error(`Unknown region: ${regionKey}`);
 
-  const url = buildGridUrl(ds.id, ds.variable, bounds, ds.queryStride, date);
-  const json = await fetchWithTimeout(url);
+  let json;
+  try {
+    json = await fetchJSONP(buildGridUrl(ds, bounds, date));
+  } catch (err) {
+    if (!date) throw err;
+    json = await fetchJSONP(buildGridUrl(ds, bounds, null));
+  }
   const grid = parseGrid(json, ds.variable);
   if (!grid) throw new Error(`No chlorophyll data for ${regionKey}`);
 

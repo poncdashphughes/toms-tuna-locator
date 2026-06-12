@@ -1,6 +1,35 @@
-// Launch point presets — ports across the Atlantic
+// Launch point presets — Irish & European ports first (Tom's waters), then US Atlantic
 
 export const PORTS = [
+
+  // Ireland - West Coast
+  { name: 'Galway', lat: 53.27, lng: -9.05, group: 'Ireland - West Coast' },
+  { name: 'Westport', lat: 53.80, lng: -9.52, group: 'Ireland - West Coast' },
+  { name: 'Cahersiveen', lat: 51.84, lng: -10.24, group: 'Ireland - West Coast' },
+  { name: 'Portmagee', lat: 51.94, lng: -10.13, group: 'Ireland - West Coast' },
+  { name: 'Dingle', lat: 52.27, lng: -9.88, group: 'Ireland - West Coast' },
+  { name: 'Killybegs', lat: 54.27, lng: -8.47, group: 'Ireland - West Coast' },
+
+  // Ireland - South Coast
+  { name: 'Kinsale', lat: 51.85, lng: -8.30, group: 'Ireland - South Coast' },
+  { name: 'Baltimore', lat: 51.70, lng: -9.45, group: 'Ireland - South Coast' },
+  { name: 'Castletownbere', lat: 51.63, lng: -9.90, group: 'Ireland - South Coast' },
+  { name: 'Dunmore East', lat: 52.10, lng: -7.63, group: 'Ireland - South Coast' },
+
+  // UK - Southwest
+  { name: 'Falmouth', lat: 50.15, lng: -5.07, group: 'UK - Southwest' },
+  { name: 'Plymouth', lat: 50.37, lng: -4.14, group: 'UK - Southwest' },
+  { name: 'Poole', lat: 50.72, lng: -1.98, group: 'UK - Southwest' },
+
+  // France - Brittany/Biscay
+  { name: 'Brest', lat: 48.38, lng: -4.50, group: 'France - Brittany/Biscay' },
+  { name: 'Lorient', lat: 47.65, lng: -2.75, group: 'France - Brittany/Biscay' },
+  { name: 'Saint-Nazaire', lat: 47.10, lng: -2.10, group: 'France - Brittany/Biscay' },
+
+  // Spain - North
+  { name: 'A Coruña', lat: 43.37, lng: -8.40, group: 'Spain - North' },
+  { name: 'Santander', lat: 43.47, lng: -3.80, group: 'Spain - North' },
+
   // USA - Connecticut
   { name: 'New Haven, CT', lat: 41.28, lng: -72.90, group: 'USA - Connecticut' },
   { name: 'Guilford, CT', lat: 41.33, lng: -72.53, group: 'USA - Connecticut' },
@@ -58,32 +87,4 @@ export const PORTS = [
   { name: 'Pensacola, FL', lat: 30.40, lng: -87.21, group: 'USA - Gulf of Mexico' },
   { name: 'Panama City, FL', lat: 30.23, lng: -85.83, group: 'USA - Gulf of Mexico' },
   { name: 'St. Petersburg, FL', lat: 27.64, lng: -82.73, group: 'USA - Gulf of Mexico' },
-
-  // Ireland - West Coast
-  { name: 'Galway', lat: 53.27, lng: -9.05, group: 'Ireland - West Coast' },
-  { name: 'Westport', lat: 53.80, lng: -9.52, group: 'Ireland - West Coast' },
-  { name: 'Cahersiveen', lat: 51.84, lng: -10.24, group: 'Ireland - West Coast' },
-  { name: 'Portmagee', lat: 51.94, lng: -10.13, group: 'Ireland - West Coast' },
-  { name: 'Dingle', lat: 52.27, lng: -9.88, group: 'Ireland - West Coast' },
-  { name: 'Killybegs', lat: 54.27, lng: -8.47, group: 'Ireland - West Coast' },
-
-  // Ireland - South Coast
-  { name: 'Kinsale', lat: 51.85, lng: -8.30, group: 'Ireland - South Coast' },
-  { name: 'Baltimore', lat: 51.70, lng: -9.45, group: 'Ireland - South Coast' },
-  { name: 'Castletownbere', lat: 51.63, lng: -9.90, group: 'Ireland - South Coast' },
-  { name: 'Dunmore East', lat: 52.10, lng: -7.63, group: 'Ireland - South Coast' },
-
-  // UK - Southwest
-  { name: 'Falmouth', lat: 50.15, lng: -5.07, group: 'UK - Southwest' },
-  { name: 'Plymouth', lat: 50.37, lng: -4.14, group: 'UK - Southwest' },
-  { name: 'Poole', lat: 50.72, lng: -1.98, group: 'UK - Southwest' },
-
-  // France - Brittany/Biscay
-  { name: 'Brest', lat: 48.38, lng: -4.50, group: 'France - Brittany/Biscay' },
-  { name: 'Lorient', lat: 47.65, lng: -2.75, group: 'France - Brittany/Biscay' },
-  { name: 'Saint-Nazaire', lat: 47.10, lng: -2.10, group: 'France - Brittany/Biscay' },
-
-  // Spain - North
-  { name: 'A Coruña', lat: 43.37, lng: -8.40, group: 'Spain - North' },
-  { name: 'Santander', lat: 43.47, lng: -3.80, group: 'Spain - North' },
 ];
