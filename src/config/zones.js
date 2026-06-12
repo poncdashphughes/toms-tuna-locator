@@ -2,7 +2,13 @@
 // Each zone has subRegion for batch ERDDAP queries and structureType for scoring
 
 export const PRODUCTIVE_ZONES = [
-  // === US ATLANTIC - NEW ENGLAND ===
+  // === US ATLANTIC - NEW ENGLAND / SOUTHERN NEW ENGLAND ===
+  // Classic grounds for boats out of CT / RI / Montauk
+  { id: 'coxes-ledge', lat: 41.05, lng: -71.05, name: 'Coxes Ledge', depth: '30-60m', region: 'us', subRegion: 'new-england', structureType: 'bank', depthNumeric: [30, 60] },
+  { id: 'the-dump', lat: 40.75, lng: -71.75, name: 'The Dump', depth: '50-90m', region: 'us', subRegion: 'new-england', structureType: 'shelf', depthNumeric: [50, 90] },
+  { id: 'block-canyon', lat: 39.85, lng: -71.35, name: 'Block Canyon', depth: '100-500m', region: 'us', subRegion: 'new-england', structureType: 'canyon', depthNumeric: [100, 500] },
+  { id: 'atlantis-canyon', lat: 39.92, lng: -70.23, name: 'Atlantis Canyon', depth: '100-500m', region: 'us', subRegion: 'new-england', structureType: 'canyon', depthNumeric: [100, 500] },
+  { id: 'veatch-canyon', lat: 39.92, lng: -69.58, name: 'Veatch Canyon', depth: '100-500m', region: 'us', subRegion: 'new-england', structureType: 'canyon', depthNumeric: [100, 500] },
   { id: 'hydrographer-canyon', lat: 40.00, lng: -69.00, name: 'Hydrographer Canyon', depth: '100-500m', region: 'us', subRegion: 'new-england', structureType: 'canyon', depthNumeric: [100, 500] },
   { id: 'oceanographer-canyon', lat: 39.80, lng: -69.50, name: 'Oceanographer Canyon', depth: '100-400m', region: 'us', subRegion: 'new-england', structureType: 'canyon', depthNumeric: [100, 400] },
   { id: 'georges-bank', lat: 40.40, lng: -67.80, name: 'Georges Bank', depth: '50-150m', region: 'us', subRegion: 'new-england', structureType: 'bank', depthNumeric: [50, 150] },
@@ -53,7 +59,7 @@ export const PRODUCTIVE_ZONES = [
 
 // Regional bounding boxes for batch ERDDAP queries
 export const REGION_BOUNDS = {
-  'new-england':  { latMin: 39.5, latMax: 42.0, lonMin: -71.0, lonMax: -66.0 },
+  'new-england':  { latMin: 39.3, latMax: 42.0, lonMin: -72.6, lonMax: -66.0 },
   'mid-atlantic': { latMin: 36.5, latMax: 39.5, lonMin: -75.0, lonMax: -72.0 },
   'southeast':    { latMin: 26.0, latMax: 36.5, lonMin: -80.5, lonMax: -74.0 },
   'florida':      { latMin: 24.0, latMax: 26.5, lonMin: -82.0, lonMax: -78.5 },
@@ -66,14 +72,25 @@ export function getActiveRegions(zones) {
   return [...new Set(zones.map(z => z.subRegion))];
 }
 
+// Region keys map to zone subRegions — loading all six Atlantic regions at
+// once was slow, so the app works in one slice at a time.
+const REGION_SUBREGIONS = {
+  'us-ne': ['new-england', 'mid-atlantic'],
+  'us-se': ['southeast', 'florida'],
+  'eu':    ['ireland', 'biscay'],
+};
+
 // Filter zones by launch point if set, otherwise by the selected region.
-// Defaults to EU (Irish/European waters) — loading all six Atlantic regions
-// without a launch point was slow and rarely what Tom wants.
-export function filterZones(launchPoint, region = 'eu') {
+export function filterZones(launchPoint, region = 'us-ne') {
   if (launchPoint) {
-    const isUS = launchPoint.lng < -30;
-    return PRODUCTIVE_ZONES.filter(z => isUS ? z.region === 'us' : z.region === 'eu');
+    region = regionForPoint(launchPoint.lat, launchPoint.lng);
   }
-  if (region === 'all') return PRODUCTIVE_ZONES;
-  return PRODUCTIVE_ZONES.filter(z => z.region === region);
+  const subs = REGION_SUBREGIONS[region];
+  if (!subs) return PRODUCTIVE_ZONES;
+  return PRODUCTIVE_ZONES.filter(z => subs.includes(z.subRegion));
+}
+
+export function regionForPoint(lat, lng) {
+  if (lng > -30) return 'eu';
+  return lat >= 36.5 ? 'us-ne' : 'us-se';
 }

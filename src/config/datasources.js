@@ -41,6 +41,25 @@ export const DATASETS = {
     wmsLayer: 'emodnet:mean_atlas_land',
     title: 'Bathymetry (EMODnet)',
   },
+  // Global altimetry products — real SSH anomalies and geostrophic surface
+  // currents for waters the NEATL model doesn't cover (US Atlantic).
+  // 0.25 deg, ~1-2 day lag, nowcast only.
+  altimetrySSH: {
+    id: 'noaacwBLENDEDsshDaily',
+    base: ERDDAP_COASTWATCH,
+    variable: 'sla', // meters
+    transport: 'jsonp',
+    ttlMinutes: 360,
+    title: 'SSH Anomaly (altimetry)',
+  },
+  altimetryCurrents: {
+    id: 'noaacwBLENDEDNRTcurrentsDaily',
+    base: ERDDAP_COASTWATCH,
+    variables: ['u_current', 'v_current'], // m/s
+    transport: 'jsonp',
+    ttlMinutes: 360,
+    title: 'Surface Currents (altimetry)',
+  },
   // Irish Marine Institute Northeast Atlantic Model — hourly, ~1.25km,
   // runs ~3 days ahead. Covers 48-58N, -18 to -1E.
   neatl: {

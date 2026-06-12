@@ -50,7 +50,7 @@ async function runDataFetchAndScore(map) {
   updateLoadingSteps([
     { key: 'sst', label: 'Sea Surface Temperature', status: 'active' },
     { key: 'chloro', label: 'Chlorophyll-a (gap-filled)', status: 'pending' },
-    { key: 'neatl', label: 'Ocean Model (currents, eddies, MLD)', status: 'pending' },
+    { key: 'ocean', label: 'Currents, Eddies & SSH', status: 'pending' },
     { key: 'weather', label: 'Wind & Waves (7-day)', status: 'pending' },
     { key: 'moon', label: 'Moon Phase', status: 'pending' },
   ]);
@@ -242,7 +242,7 @@ function initDataStatusPanel() {
   const sources = [
     { key: 'sst', label: 'SST: NASA MUR / MI model' },
     { key: 'chlorophyll', label: 'Chlorophyll: NOAA DINEOF' },
-    { key: 'neatl', label: 'Ocean model: Marine Institute' },
+    { key: 'oceanmodel', label: 'Eddies & currents: altimetry / MI model' },
     { key: 'weather', label: 'Weather: Open-Meteo' },
     { key: 'moon', label: 'Moon: computed locally' },
     { key: 'bathymetry', label: 'Bathymetry: EMODnet' },
@@ -622,10 +622,15 @@ function initEventHandlers(map) {
   });
 
   // Region selector (used when no launch point is set)
+  const REGION_VIEWS = {
+    'us-ne': { center: [40.3, -70.8], zoom: 6 },
+    'us-se': { center: [31.0, -78.0], zoom: 6 },
+    'eu':    { center: [52.8, -11.0], zoom: 6 },
+  };
   document.getElementById('region-select').addEventListener('change', (e) => {
     updateState('region', e.target.value);
-    if (e.target.value === 'us') map.setView([36.5, -73.0], 5);
-    else map.setView([52.8, -11.0], 6);
+    const view = REGION_VIEWS[e.target.value] || REGION_VIEWS['us-ne'];
+    map.setView(view.center, view.zoom);
     showLoading(true);
     runDataFetchAndScore(map);
   });

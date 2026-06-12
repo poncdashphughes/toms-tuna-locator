@@ -62,7 +62,7 @@ export function planDays(zones, allData, speciesPrefs, launchPoint = null) {
     const d = new Date(`${dateStr}T12:00:00Z`);
     const label = dayIdx === 0 ? 'Today'
       : dayIdx === 1 ? 'Tomorrow'
-      : d.toLocaleDateString('en-IE', { weekday: 'short', timeZone: 'UTC' });
+      : d.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' });
 
     return {
       date: dateStr,

@@ -5,12 +5,14 @@
 //    SST, fronts, SSH anomaly, salinity, currents and MLD from one NEATL
 //    fetch — which also carries the multi-day forecast for the planner.
 //  - Zones outside NEATL (US Atlantic, southern Biscay): SST/fronts from
-//    NASA MUR via JSONP; no currents/SSH/MLD available.
+//    NASA MUR, SSH anomaly + geostrophic currents from global altimetry
+//    (both via JSONP); no salinity/MLD available there.
 //  - Chlorophyll (gap-filled DINEOF), weather (Open-Meteo) and moon
 //    (computed locally) apply everywhere.
 
 import { fetchSSTGrid, fetchChlorophyllGrid, computeSSTFronts, extractValueAtPoint, extractGradientAtPoint } from './erddap.js';
 import { fetchNEATL, extractNEATLAtPoint, neatlCovers } from './neatl.js';
+import { fetchAltimetry, extractAltimetryAtPoint } from './altimetry.js';
 import { fetchWeatherForZones } from './weather.js';
 import { calculateMoonPhase } from './moon.js';
 import { getActiveRegions } from '@/config/zones.js';
@@ -23,6 +25,7 @@ export async function fetchAllData(zones, date = null, onProgress = () => {}) {
     sstFronts: {},
     chloro: {},
     neatl: null,
+    altimetry: {},
     weather: {},
     moon: calculateMoonPhase(date),
   };
@@ -41,13 +44,30 @@ export async function fetchAllData(zones, date = null, onProgress = () => {}) {
       fetchNEATL(zones, date)
         .then(data => {
           results.neatl = data;
-          onProgress('neatl', 'all', 'done');
-          emit('dataSourceStatus', { source: 'neatl', status: 'ready' });
+          onProgress('ocean', 'all', 'done');
+          emit('dataSourceStatus', { source: 'oceanmodel', status: 'ready' });
         })
         .catch(err => {
           console.warn('NEATL fetch failed:', err.message);
-          onProgress('neatl', 'all', 'error');
-          emit('dataSourceStatus', { source: 'neatl', status: 'error' });
+          onProgress('ocean', 'all', 'error');
+          emit('dataSourceStatus', { source: 'oceanmodel', status: 'error' });
+        })
+    );
+  }
+
+  // Altimetry SSH + currents for regions with zones outside NEATL
+  for (const region of getActiveRegions(zones.filter(z => !neatlCovers(z.lat, z.lng)))) {
+    tasks.push(
+      fetchAltimetry(region, date)
+        .then(data => {
+          results.altimetry[region] = data;
+          onProgress('ocean', region, 'done');
+          emit('dataSourceStatus', { source: 'oceanmodel', status: 'ready' });
+        })
+        .catch(err => {
+          console.warn(`Altimetry fetch failed for ${region}:`, err.message);
+          onProgress('ocean', region, 'error');
+          emit('dataSourceStatus', { source: 'oceanmodel', status: 'error' });
         })
     );
   }
@@ -134,6 +154,11 @@ export function extractZoneData(zone, allData, dayIdx = 0, dateStr = null) {
     sst = sstGrid ? extractValueAtPoint(sstGrid, zone.lat, zone.lng) : null;
     const frontGrid = allData.sstFronts[region];
     sstGradient = frontGrid ? extractGradientAtPoint(frontGrid, zone.lat, zone.lng) : null;
+  }
+
+  // Altimetry SSH/currents where the NEATL model didn't supply them
+  if (sshAnomaly === null && currentSpeed === null && allData.altimetry[region]) {
+    ({ sshAnomaly, currentSpeed } = extractAltimetryAtPoint(allData.altimetry[region], zone.lat, zone.lng));
   }
 
   // Chlorophyll

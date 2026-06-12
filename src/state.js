@@ -4,7 +4,7 @@ const listeners = new Map();
 
 export const state = {
   species: 'bluefin',
-  region: 'eu',            // 'eu' | 'us' | 'all' — zone set when no launch point
+  region: 'us-ne',         // 'us-ne' | 'us-se' | 'eu' — zone set when no launch point
   launchPoint: null,       // { lat, lng, name }
   date: null,              // null = latest; supports up to +2 days (forecast)
   layers: { sst: true, chlorophyll: false, bathymetry: false, hotspots: true },

@@ -32,10 +32,10 @@ export function bearingToCompass(bearing) {
 }
 
 export function estimateTravelTime(distanceNm, speedKnots = 20) {
-  const hours = distanceNm / speedKnots;
-  if (hours < 1) return `${Math.round(hours * 60)} min`;
-  const h = Math.floor(hours);
-  const m = Math.round((hours - h) * 60);
+  const totalMinutes = Math.round((distanceNm / speedKnots) * 60);
+  if (totalMinutes < 60) return `${totalMinutes} min`;
+  const h = Math.floor(totalMinutes / 60);
+  const m = totalMinutes % 60;
   return m > 0 ? `${h}h ${m}m` : `${h}h`;
 }
 
