@@ -253,7 +253,9 @@ function initDataStatusPanel() {
       <div class="status-dot loading"></div>
       <span>${s.label}</span>
     </div>`
-  ).join('');
+  ).join('') + '<div class="data-status-notice" id="data-status-notice" style="display:none;"></div>';
+
+  const notice = container.querySelector('#data-status-notice');
 
   // Bathymetry is always "live" (WMS only)
   const bathDot = container.querySelector('#status-bathymetry .status-dot');
@@ -264,7 +266,28 @@ function initDataStatusPanel() {
     const row = container.querySelector(`#status-${source}`);
     if (!row) return;
     const dot = row.querySelector('.status-dot');
-    dot.className = `status-dot ${status === 'ready' ? 'live' : status === 'error' ? 'error' : 'loading'}`;
+    const cls = status === 'ready' ? 'live'
+      : status === 'cached' ? 'cached'
+      : status === 'error' ? 'error'
+      : 'loading';
+    dot.className = `status-dot ${cls}`;
+    row.title = status === 'cached' ? 'Source temporarily unavailable — showing last cached data'
+      : status === 'error' ? 'Source temporarily unavailable'
+      : '';
+
+    // Summarise any degraded sources in a single notice line
+    const dots = [...container.querySelectorAll('.status-dot')];
+    const errored = dots.filter(d => d.classList.contains('error')).length;
+    const cached = dots.filter(d => d.classList.contains('cached')).length;
+    if (errored || cached) {
+      notice.style.display = 'block';
+      notice.className = `data-status-notice ${errored ? 'error' : 'cached'}`;
+      notice.textContent = cached && !errored
+        ? '⚠ A data provider is having an outage — showing recent cached data. Scores still valid.'
+        : '⚠ A data provider is temporarily down. Scoring on the sources still available.';
+    } else {
+      notice.style.display = 'none';
+    }
   });
 }
 

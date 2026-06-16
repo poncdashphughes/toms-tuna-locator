@@ -4,7 +4,7 @@
 
 let counter = 0;
 
-export function fetchJSONP(url, timeout = 25000) {
+export function fetchJSONP(url, timeout = 12000) {
   return new Promise((resolve, reject) => {
     const cbName = `__erddap_cb_${Date.now()}_${counter++}`;
     const script = document.createElement('script');

@@ -38,6 +38,9 @@ export async function fetchAllData(zones, date = null, onProgress = () => {}) {
   // MUR SST only needed for regions with zones the NEATL model doesn't cover
   const murRegions = getActiveRegions(zones.filter(z => !neatlCovers(z.lat, z.lng)));
 
+  // 'cached' when a fetcher served stale data because the live feed failed
+  const liveOrCached = (d) => (d && d.stale ? 'cached' : 'ready');
+
   // NEATL (single fetch for all covered zones, includes forecast days)
   if (zones.some(z => neatlCovers(z.lat, z.lng))) {
     tasks.push(
@@ -45,7 +48,7 @@ export async function fetchAllData(zones, date = null, onProgress = () => {}) {
         .then(data => {
           results.neatl = data;
           onProgress('ocean', 'all', 'done');
-          emit('dataSourceStatus', { source: 'oceanmodel', status: 'ready' });
+          emit('dataSourceStatus', { source: 'oceanmodel', status: liveOrCached(data) });
         })
         .catch(err => {
           console.warn('NEATL fetch failed:', err.message);
@@ -62,7 +65,7 @@ export async function fetchAllData(zones, date = null, onProgress = () => {}) {
         .then(data => {
           results.altimetry[region] = data;
           onProgress('ocean', region, 'done');
-          emit('dataSourceStatus', { source: 'oceanmodel', status: 'ready' });
+          emit('dataSourceStatus', { source: 'oceanmodel', status: liveOrCached(data) });
         })
         .catch(err => {
           console.warn(`Altimetry fetch failed for ${region}:`, err.message);
@@ -80,7 +83,7 @@ export async function fetchAllData(zones, date = null, onProgress = () => {}) {
           results.sst[region] = grid;
           results.sstFronts[region] = computeSSTFronts(grid);
           onProgress('sst', region, 'done');
-          emit('dataSourceStatus', { source: 'sst', status: 'ready' });
+          emit('dataSourceStatus', { source: 'sst', status: liveOrCached(grid) });
         })
         .catch(err => {
           console.warn(`SST fetch failed for ${region}:`, err.message);
@@ -102,7 +105,7 @@ export async function fetchAllData(zones, date = null, onProgress = () => {}) {
         .then(grid => {
           results.chloro[region] = grid;
           onProgress('chloro', region, 'done');
-          emit('dataSourceStatus', { source: 'chlorophyll', status: 'ready' });
+          emit('dataSourceStatus', { source: 'chlorophyll', status: liveOrCached(grid) });
         })
         .catch(err => {
           console.warn(`Chlorophyll fetch failed for ${region}:`, err.message);
@@ -127,8 +130,15 @@ export async function fetchAllData(zones, date = null, onProgress = () => {}) {
       })
   );
 
-  // Wait for all (allSettled so one failure doesn't block others)
-  await Promise.allSettled(tasks);
+  // Wait for all, but don't let a hanging optional source hold the whole UI
+  // hostage: after a soft deadline, score with whatever has arrived. Stragglers
+  // still resolve in the background and update their status dots; their data is
+  // picked up on the next run (or from cache).
+  const SOFT_DEADLINE = 18000;
+  await Promise.race([
+    Promise.allSettled(tasks),
+    new Promise(r => setTimeout(r, SOFT_DEADLINE)),
+  ]);
 
   return results;
 }

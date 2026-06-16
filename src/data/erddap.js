@@ -7,6 +7,7 @@ import { DATASETS } from '@/config/datasources.js';
 import { REGION_BOUNDS } from '@/config/zones.js';
 import { cache } from './cache.js';
 import { fetchJSONP } from './jsonp.js';
+import { withRetry } from './net.js';
 
 // Build griddap URL for a bounding box.
 // Handles datasets with a length-1 altitude dimension and descending
@@ -83,6 +84,18 @@ export function parseGrid(json, variables) {
   return Object.fromEntries(varList.map((v, i) => [v, grids[i]]));
 }
 
+// Serve the last cached value (even if its TTL expired) when a live fetch
+// fails, tagged so callers/UI can flag it as delayed. Re-throws if nothing
+// is cached.
+function staleOrThrow(cacheKey, err, label) {
+  const stale = cache.getStale(cacheKey);
+  if (stale) {
+    console.warn(`${label} live fetch failed (${err.message}); serving cached data from ${stale.storedAt ? new Date(stale.storedAt).toISOString() : 'earlier'}`);
+    return { ...stale.data, fromCache: true, stale: true, cachedAt: stale.storedAt };
+  }
+  throw err;
+}
+
 // Fetch SST grid for a region (NASA MUR via JSONP)
 export async function fetchSSTGrid(regionKey, date = null) {
   const cacheKey = `sst_${regionKey}_${date || 'latest'}`;
@@ -93,13 +106,16 @@ export async function fetchSSTGrid(regionKey, date = null) {
   const bounds = REGION_BOUNDS[regionKey];
   if (!bounds) throw new Error(`Unknown region: ${regionKey}`);
 
-  const url = buildGridUrl(ds, bounds, date);
-  const json = await fetchJSONP(url);
-  const grid = parseGrid(json, ds.variable);
-  if (!grid) throw new Error(`No SST data for ${regionKey}`);
-
-  cache.set(cacheKey, grid, ds.ttlMinutes);
-  return grid;
+  try {
+    const url = buildGridUrl(ds, bounds, date);
+    const json = await withRetry(() => fetchJSONP(url), { attempts: 2 });
+    const grid = parseGrid(json, ds.variable);
+    if (!grid) throw new Error(`No SST data for ${regionKey}`);
+    cache.set(cacheKey, grid, ds.ttlMinutes);
+    return grid;
+  } catch (err) {
+    return staleOrThrow(cacheKey, err, `SST ${regionKey}`);
+  }
 }
 
 // Fetch chlorophyll grid for a region (gap-filled DINEOF via JSONP).
@@ -114,18 +130,21 @@ export async function fetchChlorophyllGrid(regionKey, date = null) {
   const bounds = REGION_BOUNDS[regionKey];
   if (!bounds) throw new Error(`Unknown region: ${regionKey}`);
 
-  let json;
   try {
-    json = await fetchJSONP(buildGridUrl(ds, bounds, date));
+    let json;
+    try {
+      json = await withRetry(() => fetchJSONP(buildGridUrl(ds, bounds, date)), { attempts: 2 });
+    } catch (err) {
+      // DINEOF lags a few days — try the latest available once before giving up
+      json = await fetchJSONP(buildGridUrl(ds, bounds, null));
+    }
+    const grid = parseGrid(json, ds.variable);
+    if (!grid) throw new Error(`No chlorophyll data for ${regionKey}`);
+    cache.set(cacheKey, grid, ds.ttlMinutes);
+    return grid;
   } catch (err) {
-    if (!date) throw err;
-    json = await fetchJSONP(buildGridUrl(ds, bounds, null));
+    return staleOrThrow(cacheKey, err, `Chlorophyll ${regionKey}`);
   }
-  const grid = parseGrid(json, ds.variable);
-  if (!grid) throw new Error(`No chlorophyll data for ${regionKey}`);
-
-  cache.set(cacheKey, grid, ds.ttlMinutes);
-  return grid;
 }
 
 // Extract value at a specific lat/lon from a grid (nearest neighbor)

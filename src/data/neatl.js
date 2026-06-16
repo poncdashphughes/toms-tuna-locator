@@ -8,6 +8,7 @@
 
 import { DATASETS } from '@/config/datasources.js';
 import { cache } from './cache.js';
+import { withRetry } from './net.js';
 import { parseGrid, computeSSTFronts, extractValueAtPoint } from './erddap.js';
 
 const FETCH_TIMEOUT = 30000;
@@ -77,16 +78,28 @@ export async function fetchNEATL(zones, date = null) {
   const end = noonUTC(date, FORECAST_DAYS - 1);
 
   let json = null;
-  // Hourly axis, stride 24 = one snapshot per day
-  for (const timeConstraint of [`[(${start}):24:(${end})]`, `[(${start})]`, '[(last)]']) {
+  // Hourly axis, stride 24 = one snapshot per day. Each constraint is the
+  // next fallback; the first (full forecast range) is retried for blips.
+  const constraints = [`[(${start}):24:(${end})]`, `[(${start})]`, '[(last)]'];
+  for (let i = 0; i < constraints.length; i++) {
     try {
-      json = await fetchWithTimeout(buildUrl(box, timeConstraint));
+      const fetchOnce = () => fetchWithTimeout(buildUrl(box, constraints[i]));
+      json = i === 0 ? await withRetry(fetchOnce, { attempts: 2 }) : await fetchOnce();
       break;
     } catch (err) {
-      console.warn(`NEATL fetch failed for ${timeConstraint}:`, err.message);
+      console.warn(`NEATL fetch failed for ${constraints[i]}:`, err.message);
     }
   }
-  if (!json) throw new Error('NEATL unavailable');
+
+  if (!json) {
+    // Server down — serve the last good pull if we have one
+    const stale = cache.getStale(cacheKey);
+    if (stale) {
+      console.warn('NEATL unavailable; serving cached data');
+      return { ...stale.data, stale: true, cachedAt: stale.storedAt };
+    }
+    throw new Error('NEATL unavailable');
+  }
 
   const result = parseNEATL(json);
   if (!result) throw new Error('NEATL parse failed');
